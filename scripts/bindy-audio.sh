@@ -5,7 +5,10 @@
 #   BindyMix – wewnętrzny miks Twojego mikrofonu i bindów
 #   BindyMic – wirtualny mikrofon (remap BindyMix), ustawiany jako DOMYŚLNE wejście
 #              systemowe, więc Discord (z wejściem "Default") odbiera go jak mikrofon.
-# Pętle: mikrofon -> BindyMix, Bindy -> BindyMix, Bindy -> słuchawki (odsłuch).
+# Pętle: mikrofon -> BindyMix, Bindy -> słuchawki (odsłuch) oraz:
+#   - domyślnie: Bindy -> BindyMix (bindy dla rozmówców),
+#   - z BINDY_APPS_AUDIO=1: wyjście słuchawek (.monitor) -> BindyMix
+#     (bindy i wszystkie dźwięki aplikacji dla rozmówców, bez podwajania bindów).
 #
 # Użycie:
 #   ./bindy-audio.sh start      # uruchom (domyślne)
@@ -33,6 +36,10 @@ sanitize_volume() {
 }
 VOL_SOUNDS=$(sanitize_volume "${BINDY_SOUNDS_VOLUME:-100}")
 VOL_MIX=$(sanitize_volume "${BINDY_MIC_VOLUME:-100}")
+APPS_AUDIO=0
+case "${BINDY_APPS_AUDIO:-0}" in
+	1|yes|true|on) APPS_AUDIO=1 ;;
+esac
 
 STATE_DIR="${XDG_RUNTIME_DIR:-/tmp}/bindy-audio"
 LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/bindy-audio.lock"
@@ -136,8 +143,33 @@ start() {
 		sink_properties="device.description='$DESC_MIX'")
 	save_id mix "$id"
 
-	# 3. Prawdziwy mikrofon -> BindyMix
-	local mic="" candidate
+	# 3. Wyjście do lokalnego odsłuchu (słuchawki/głośniki).
+	#    Wyznaczamy je przed pętlami, bo przy włączonym dźwięku aplikacji to
+	#    właśnie monitor tego wyjścia zasila miks dla rozmówców.
+	local out="" candidate
+	if [[ -n "$OUT_OVERRIDE" ]]; then
+		case "$OUT_OVERRIDE" in
+			"$SINK_SOUNDS"|"$SINK_MIX"|"") ;;
+			*) sink_exists "$OUT_OVERRIDE" && out="$OUT_OVERRIDE" ;;
+		esac
+	fi
+	if [[ -z "$out" ]]; then
+		candidate=$(pactl get-default-sink 2>/dev/null || true)
+		case "$candidate" in
+			"$SINK_SOUNDS"|"$SINK_MIX"|"") ;;
+			*) out="$candidate" ;;
+		esac
+	fi
+	if [[ -z "$out" ]]; then
+		out=$(pactl list short sinks | awk -v a="$SINK_SOUNDS" -v b="$SINK_MIX" \
+			'$2 != a && $2 != b { print $2; exit }')
+	fi
+	if [[ -z "$out" ]]; then
+		echo "Uwaga: nie znaleziono wyjścia audio – bindy nie będą odsłuchiwane lokalnie." >&2
+	fi
+
+	# 4. Prawdziwy mikrofon -> BindyMix
+	local mic=""
 	if [[ -n "$MIC_OVERRIDE" ]]; then
 		case "$MIC_OVERRIDE" in
 			*.monitor|"$SOURCE_MIC"|"$SINK_SOUNDS.monitor"|"$SINK_MIX.monitor") ;;
@@ -168,40 +200,34 @@ start() {
 		echo "Uwaga: nie znaleziono mikrofonu – BindyMix będzie zawierał tylko bindy." >&2
 	fi
 
-	# 4. Dźwięki z bindów -> BindyMix (to usłyszą inni na Discordzie)
-	id=$(pactl load-module module-loopback \
-		source="$SINK_SOUNDS.monitor" sink="$SINK_MIX" latency_msec="$LATENCY_MS")
-	save_id sounds-to-mix "$id"
-
 	# 5. Dźwięki z bindów -> słuchawki/głośniki (żebyś Ty też je słyszał)
-	local out=""
-	if [[ -n "$OUT_OVERRIDE" ]]; then
-		case "$OUT_OVERRIDE" in
-			"$SINK_SOUNDS"|"$SINK_MIX"|"") ;;
-			*) sink_exists "$OUT_OVERRIDE" && out="$OUT_OVERRIDE" ;;
-		esac
-	fi
-	if [[ -z "$out" ]]; then
-		candidate=$(pactl get-default-sink 2>/dev/null || true)
-		case "$candidate" in
-			"$SINK_SOUNDS"|"$SINK_MIX"|"") ;;
-			*) out="$candidate" ;;
-		esac
-	fi
-	if [[ -z "$out" ]]; then
-		out=$(pactl list short sinks | awk -v a="$SINK_SOUNDS" -v b="$SINK_MIX" \
-			'$2 != a && $2 != b { print $2; exit }')
-	fi
 	if [[ -n "$out" ]]; then
 		id=$(pactl load-module module-loopback \
 			source="$SINK_SOUNDS.monitor" sink="$out" latency_msec="$LATENCY_MS" \
 			sink_dont_move=true)
 		save_id sounds-to-out "$id"
-	else
-		echo "Uwaga: nie znaleziono wyjścia audio – bindy nie będą odsłuchiwane lokalnie." >&2
 	fi
 
-	# 6. Prawdziwy wirtualny mikrofon (źródło Audio/Source) na bazie BindyMix.
+	# 6. Co trafia do BindyMix dla rozmówców:
+	#    - z dźwiękiem aplikacji: cały odsłuch ($out.monitor), więc rozmówcy słyszą
+	#      muzykę, przeglądarkę, gry i bindy. Bezpośrednia pętla z Bindy jest
+	#      pomijana, żeby bindy nie grały podwójnie.
+	#    - bez niego: tylko bindy (Bindy.monitor -> BindyMix).
+	if ((APPS_AUDIO)) && [[ -n "$out" ]] && source_exists "$out.monitor"; then
+		id=$(pactl load-module module-loopback \
+			source="$out.monitor" sink="$SINK_MIX" latency_msec="$LATENCY_MS" \
+			source_dont_move=true)
+		save_id out-to-mix "$id"
+	else
+		if ((APPS_AUDIO)); then
+			echo "Uwaga: brak monitora wyjścia – dźwięk aplikacji niedostępny, miks zawiera tylko bindy." >&2
+		fi
+		id=$(pactl load-module module-loopback \
+			source="$SINK_SOUNDS.monitor" sink="$SINK_MIX" latency_msec="$LATENCY_MS")
+		save_id sounds-to-mix "$id"
+	fi
+
+	# 7. Prawdziwy wirtualny mikrofon (źródło Audio/Source) na bazie BindyMix.
 	#    Dzięki temu może być domyślnym wejściem systemowym i Discord widzi go
 	#    jak zwykły mikrofon, a nie tylko "Monitor of ...".
 	id=$(pactl load-module module-remap-source \
@@ -216,7 +242,7 @@ start() {
 	pactl set-sink-mute "$SINK_MIX" 0 2>/dev/null || true
 	pactl set-sink-volume "$SINK_MIX" "${VOL_MIX}%" 2>/dev/null || true
 
-	# 7. Ustaw BindyMic jako domyślne wejście systemowe – dzięki temu Discord
+	# 8. Ustaw BindyMic jako domyślne wejście systemowe – dzięki temu Discord
 	#    (z ustawieniem "Default") korzysta z BindyMic jak z Twojego mikrofonu.
 	#    Poczekaj, aż źródło będzie zarejestrowane w PipeWire (inaczej zmiana
 	#    domyślnego wejścia zostanie zignorowana).
@@ -239,6 +265,9 @@ start() {
 
 	echo "Bindy audio gotowe."
 	echo "  Dźwięki graj na:              $SINK_SOUNDS   (np. bindy-play NAZWA)"
+	if ((APPS_AUDIO)) && [[ -n "$out" ]]; then
+		echo "  Do mikrofonu trafiają też:    dźwięki aplikacji z $out"
+	fi
 	echo "  Domyślne wejście systemowe:   $SOURCE_MIC (mikrofon + bindy)"
 	echo "  W Discordzie wystarczy wejście: Default"
 }

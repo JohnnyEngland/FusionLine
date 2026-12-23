@@ -148,6 +148,7 @@ def _audio_env(config: dict[str, Any]) -> dict[str, str]:
     env["BINDY_OUT_SINK"] = str(config.get("output_sink") or "")
     env["BINDY_SOUNDS_VOLUME"] = str(int(config.get("bind_volume", 100)))
     env["BINDY_MIC_VOLUME"] = str(int(config.get("mic_volume", 100)))
+    env["BINDY_APPS_AUDIO"] = "1" if config.get("apps_audio") else "0"
     return env
 
 

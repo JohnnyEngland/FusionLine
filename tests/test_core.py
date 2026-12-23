@@ -42,6 +42,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(cfg["bind_volume"], 100)
         self.assertEqual(cfg["mic_volume"], 100)
         self.assertTrue(cfg["audio_enabled"])
+        self.assertFalse(cfg["apps_audio"])
         self.assertEqual(cfg["mic_source"], "")
         self.assertEqual(cfg["output_sink"], "")
 
@@ -55,6 +56,7 @@ class ConfigTests(unittest.TestCase):
                 "bind_volume": 999,
                 "mic_volume": -5,
                 "audio_enabled": False,
+                "apps_audio": True,
             }
         )
         config.save_config(cfg)
@@ -62,6 +64,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(loaded["bind_volume"], 150)
         self.assertEqual(loaded["mic_volume"], 0)
         self.assertFalse(loaded["audio_enabled"])
+        self.assertTrue(loaded["apps_audio"])
         self.assertEqual(loaded["mic_source"], "alsa_input.example")
         self.assertEqual(loaded["output_sink"], "alsa_output.example")
         self.assertTrue(self.config_file.is_file())
@@ -77,6 +80,7 @@ class ConfigTests(unittest.TestCase):
                     "bind_volume": "nie-liczba",
                     "mic_volume": None,
                     "audio_enabled": "tak",
+                    "apps_audio": "tak",
                 }
             ),
             encoding="utf-8",
@@ -88,6 +92,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(cfg["bind_volume"], 100)
         self.assertEqual(cfg["mic_volume"], 100)
         self.assertTrue(cfg["audio_enabled"])
+        self.assertFalse(cfg["apps_audio"])
 
     def test_legacy_bindy_home_migration(self) -> None:
         legacy_sounds = self.root / "dysk" / "Bindy"
@@ -212,6 +217,7 @@ class BackendPureTests(unittest.TestCase):
                 "output_sink": "out1",
                 "bind_volume": 80,
                 "mic_volume": 120,
+                "apps_audio": True,
             }
         )
         self.assertEqual(env["BINDY_SOUNDS_DIR"], "/muzyka/bindy")
@@ -219,6 +225,7 @@ class BackendPureTests(unittest.TestCase):
         self.assertEqual(env["BINDY_OUT_SINK"], "out1")
         self.assertEqual(env["BINDY_SOUNDS_VOLUME"], "80")
         self.assertEqual(env["BINDY_MIC_VOLUME"], "120")
+        self.assertEqual(env["BINDY_APPS_AUDIO"], "1")
 
 
 class CopySoundsTests(unittest.TestCase):

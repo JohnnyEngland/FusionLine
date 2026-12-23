@@ -161,6 +161,16 @@ class BindyMixWindow(Adw.ApplicationWindow):
         self.mic_switch_row.set_subtitle("Sprawdzanie stanu…")
         self.mic_switch_row.connect("notify::active", self._on_mic_switch_toggled)
         status_group.add(self.mic_switch_row)
+
+        self.apps_switch_row = Adw.SwitchRow()
+        self.apps_switch_row.set_title("Dźwięk aplikacji")
+        self.apps_switch_row.set_icon_name("audio-speakers-symbolic")
+        self.apps_switch_row.set_subtitle(
+            "Muzyka, przeglądarka, gry — wszystko, co słyszysz w słuchawkach, trafia też do rozmówców."
+        )
+        self.apps_switch_row.set_active(bool(self.config.get("apps_audio", False)))
+        self.apps_switch_row.connect("notify::active", self._on_apps_switch_toggled)
+        status_group.add(self.apps_switch_row)
         page.add(status_group)
 
         # --- Urządzenia ---
@@ -468,6 +478,7 @@ class BindyMixWindow(Adw.ApplicationWindow):
             finally:
                 self._syncing = False
             self.mic_switch_row.set_sensitive(True)
+            self.apps_switch_row.set_sensitive(True)
             self.mic_row.set_sensitive(True)
             self.out_row.set_sensitive(True)
             self._update_audio_ui()
@@ -537,7 +548,10 @@ class BindyMixWindow(Adw.ApplicationWindow):
             subtitle = "Brak połączenia z PipeWire/PulseAudio — sprawdź, czy audio działa."
             discord = "Nie można sprawdzić urządzeń audio."
         elif state.active:
-            subtitle = "Włączony — Twój mikrofon i dźwięki z bindów są słyszalne dla rozmówców."
+            if self.config.get("apps_audio"):
+                subtitle = "Włączony — mikrofon, bindy i dźwięki aplikacji są słyszalne dla rozmówców."
+            else:
+                subtitle = "Włączony — Twój mikrofon i dźwięki z bindów są słyszalne dla rozmówców."
             if state.default_source and state.default_source != backend.SOURCE_MIC:
                 discord = (
                     f"Domyślne wejście systemowe to „{state.default_source}”. "
@@ -566,6 +580,7 @@ class BindyMixWindow(Adw.ApplicationWindow):
         }
         self.mic_switch_row.set_subtitle(labels.get(reason, "Przetwarzanie…"))
         self.mic_switch_row.set_sensitive(False)
+        self.apps_switch_row.set_sensitive(False)
         self.mic_row.set_sensitive(False)
         self.out_row.set_sensitive(False)
         # Pokaż docelowy stan przełącznika, zanim wróci odpowiedź z audio.
@@ -611,7 +626,7 @@ class BindyMixWindow(Adw.ApplicationWindow):
         if reason in ("user", "sound"):
             self._toast("Wirtualny mikrofon włączony")
         elif reason == "device":
-            self._toast("Zmieniono ustawienia urządzeń")
+            self._toast("Zmieniono ustawienia audio")
         pending = self._pending_play
         self._pending_play = None
         if pending:
@@ -683,6 +698,17 @@ class BindyMixWindow(Adw.ApplicationWindow):
             self._start_audio("user")
         else:
             self._stop_audio()
+
+    def _on_apps_switch_toggled(self, row: Adw.SwitchRow, _pspec: Any) -> None:
+        if self._syncing or self._busy_audio or self._closing:
+            return
+        desired = row.get_active()
+        if desired == bool(self.config.get("apps_audio", False)):
+            return
+        self.config["apps_audio"] = desired
+        self._restart_audio_if_active()
+        if self._state.active:
+            self._toast("Dźwięk aplikacji włączony" if desired else "Dźwięk aplikacji wyłączony")
 
     def _on_mic_selected(self, row: Adw.ComboRow, _pspec: Any) -> None:
         if self._syncing:

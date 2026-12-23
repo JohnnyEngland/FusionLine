@@ -5,7 +5,9 @@
 BindyMix jednym przełącznikiem udostępnia w Discordzie (lub gdziekolwiek indziej) Twój
 mikrofon razem z dźwiękami z soundboardu. Klikasz kafelek z dźwiękiem — słyszą go
 rozmówcy i Ty. Ponowne kliknięcie tego samego kafelka zatrzymuje dźwięk, a kliknięcie
-innego przełącza dźwięk (gra zawsze tylko jeden).
+innego przełącza dźwięk (gra zawsze tylko jeden). Opcjonalnym przełącznikiem możesz
+dodać do miksu **dźwięk innych aplikacji** (muzykę, przeglądarkę, grę) — wtedy
+rozmówcy słyszą wszystko, co słyszysz Ty w słuchawkach.
 
 Program jest natywny dla Linuxa, działa lokalnie (bez konta i chmury) i instaluje się
 w katalogu użytkownika — nie wymaga roota ani Flatpaka.
@@ -21,8 +23,12 @@ w katalogu użytkownika — nie wymaga roota ani Flatpaka.
   plików MP3/OGG/WAV/FLAC/OPUS/M4A/AAC, odtwarzanie z lokalnym odsłuchem.
 - **Przełączanie jednym kliknięciem** — ten sam dźwięk ponownie kliknięty zatrzymuje
   odtwarzanie, inny dźwięk zastępuje poprzedni.
-- **Mikser** — wybór mikrofonu i wyjścia do lokalnego odsłuchu (lub tryb automatyczny)
-  oraz dwa suwaki głośności: bindów i całego miksu dla rozmówców.
+- **Mikser** — wybór mikrofonu i wyjścia do lokalnego odsłuchu (lub tryb automatyczny),
+  dwa suwaki głośności: bindów i całego miksu dla rozmówców, oraz przełącznik
+  **Dźwięk aplikacji** udostępniający rozmówcom dźwięk z innych programów.
+- **Dźwięk aplikacji** — po włączeniu monitor wyjścia odsłuchu trafia do `BindyMix`,
+  więc muzyka, film na YouTube czy gra idą do Discorda obok Twojego mikrofonu
+  i bindów, bez podwajania dźwięków z soundboardu.
 - **Autostart** — wirtualny mikrofon może włączać się sam po zalogowaniu.
 - **Sterowanie z OpenDeck / Stream Deck** — akcja **Run Command** wywołuje
   `bindymix --play "nazwa"`.
@@ -34,19 +40,24 @@ w katalogu użytkownika — nie wymaga roota ani Flatpaka.
 ## Jak to działa
 
 ```
-Twoje bindy / OpenDeck                 Discord (wejście: Default)
-        │                                        ▲
-        ▼                                        │
-  mpv ──► sink "Bindy" ──► pętla ──► "BindyMix" ──► remap "BindyMic"
-              │                         ▲
-              │                         │
-              └──► pętla do słuchawek   └──── Twój prawdziwy mikrofon
-                 (słyszysz Ty)
+                          ┌────────────────► pętla do słuchawek (słyszysz Ty)
+                          │                          │
+Twoje bindy / OpenDeck    │                          │ monitor wyjścia
+        │                 │                          │ (dźwięk aplikacji,
+        ▼                 │                          │  gdy przełącznik ON)
+  mpv ──► sink "Bindy" ────┘                          ▼
+              │                              ┌───────────────┐       Discord
+              └──► pętla ───────────────────► │  "BindyMix"   ├──► "BindyMic" ──► (Default)
+                   (gdy dźwięk aplikacji OFF) │               │
+Twój prawdziwy mikrofon ──► pętla ───────────► └───────────────┘
 ```
 
 - `bindy-audio.sh` tworzy wirtualne urządzenia: wyjście `Bindy`, miks `BindyMix`
   i źródło `BindyMic`, a przy wyłączeniu usuwa je i przywraca poprzednie domyślne
   wejście systemowe.
+- Gdy **Dźwięk aplikacji** jest włączony, do `BindyMix` idzie monitor wybranego
+  wyjścia odsłuchu (słuchawek/głośników), a bezpośrednia pętla z `Bindy` jest
+  wyłączona — dzięki temu bindy nie nakładają się na siebie dwukrotnie.
 - `bindy-play` odtwarza dźwięk na `Bindy` przez `mpv` (albo `pw-play`/`paplay`).
   Stan odtwarzania jest wspólny dla GUI i wywołań z OpenDeck, więc przycisk na
   Stream Decku i kafelek w oknie zatrzymują ten sam dźwięk.
@@ -106,6 +117,26 @@ jest już w `PATH`.
 Jeśli Discord był już uruchomiony, rozłącz i połącz rozmowę głosową albo uruchom
 Discorda ponownie, żeby wybrał nowe urządzenie.
 
+## Dźwięk innych aplikacji (muzyka, przeglądarka, gry)
+
+W zakładce **Mikser** włącz **Dźwięk aplikacji**. Od teraz monitor wybranego
+wyjścia odsłuchu (słuchawek/głośników) trafia do `BindyMix`, więc rozmówcy
+słyszą wszystko, co odtwarzasz na komputerze, obok Twojego mikrofonu i bindów.
+Wyłącz ten przełącznik, gdy chcesz udostępniać rozmówcom tylko siebie i bindy.
+
+Warto wiedzieć:
+
+- bindy nie są podwajane — w tym trybie trafiają do miksu razem z odsłuchem,
+  a nie osobną drugą pętlą;
+- poziom dźwięku aplikacji u rozmówców zależy od głośności wyjścia w systemie
+  (oraz suwaka **Głośność mikrofonu** w BindyMix), więc ściszenie słuchawek
+  ściszy też to, co słyszy Discord;
+- po zmianie słuchawek lub wyjścia w systemie uruchom `bindymix --apply-audio`,
+  żeby przełączyć przechwytywanie na nowe urządzenie;
+- Twój prawdziwy mikrofon nie wraca do słuchawek, więc nie powstaje pętla
+  sprzężenia — mimo to w Discordzie warto wyłączyć Krisp, eliminację echa
+  i AGC, żeby nie wycinał cichszych dźwięków ani muzyki.
+
 ## OpenDeck / Stream Deck
 
 W OpenDeck utwórz akcję **Run Command** (plugin **OpenDeck Starter Pack**).
@@ -156,6 +187,7 @@ Plik: `~/.config/bindymix/config.json`
 | `bind_volume` | głośność bindów, 0–150% |
 | `mic_volume` | głośność całego miksu dla rozmówców, 0–150% |
 | `audio_enabled` | czy przy otwarciu okna automatycznie włączyć mikrofon |
+| `apps_audio` | czy przesyłać do mikrofonu dźwięk innych aplikacji (monitor odsłuchu) |
 
 Większość ustawień zmienisz w samym oknie aplikacji. Plik jest zwykłym JSON-em,
 więc możesz go też edytować ręcznie (po zamknięciu okna), a potem uruchomić
@@ -172,8 +204,9 @@ mikrofonu i sprząta je po wyłączeniu:
 - `module-null-sink` → `Bindy`,
 - `module-null-sink` → `BindyMix`,
 - `module-remap-source` → `BindyMic`,
-- `module-loopback` → mikrofon do `BindyMix`, `Bindy` do `BindyMix` i `Bindy` do
-  wybranego wyjścia (odsłuch).
+- `module-loopback` → mikrofon do `BindyMix`, `Bindy` do wybranego wyjścia
+  (odsłuch) oraz — zależnie od przełącznika **Dźwięk aplikacji** — `Bindy` do
+  `BindyMix` albo monitor wyjścia odsłuchu do `BindyMix`.
 
 Gdy wyłączysz wirtualny mikrofon (albo odinstalujesz program), moduły są usuwane,
 a domyślne wejście systemowe wraca do mikrofonu, który był ustawiony wcześniej.

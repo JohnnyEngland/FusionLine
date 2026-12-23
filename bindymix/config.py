@@ -30,6 +30,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "bind_volume": 100,
     "mic_volume": 100,
     "audio_enabled": True,
+    "apps_audio": False,
 }
 
 
@@ -98,6 +99,8 @@ def load_config() -> dict[str, Any]:
         config["output_sink"] = ""
     if not isinstance(config.get("audio_enabled"), bool):
         config["audio_enabled"] = True
+    if not isinstance(config.get("apps_audio"), bool):
+        config["apps_audio"] = False
     config["bind_volume"] = _clamp_volume(config.get("bind_volume", 100))
     config["mic_volume"] = _clamp_volume(config.get("mic_volume", 100))
     return config
