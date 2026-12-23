@@ -1,4 +1,4 @@
-"""Aplikacja GTK BindyMix."""
+"""Aplikacja GTK FusionLine."""
 from __future__ import annotations
 
 import sys
@@ -11,7 +11,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from . import config  # noqa: E402
-from .window import BindyMixWindow  # noqa: E402
+from .window import FusionLineWindow  # noqa: E402
 
 APP_CSS = """
 .sound-card {
@@ -36,7 +36,7 @@ APP_CSS = """
 """
 
 
-class BindyMixApplication(Adw.Application):
+class FusionLineApplication(Adw.Application):
     def __init__(self) -> None:
         super().__init__(application_id=config.APP_ID, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
         self.connect("startup", self._on_startup)
@@ -73,11 +73,11 @@ class BindyMixApplication(Adw.Application):
     def do_activate(self) -> None:  # noqa: N802 - nazwa narzucona przez GObject
         window = self.get_active_window()
         if window is None:
-            window = BindyMixWindow(self)
+            window = FusionLineWindow(self)
         window.present()
 
 
 def main(argv: list[str] | None = None) -> int:
-    GLib.set_prgname("bindymix")
-    app = BindyMixApplication()
-    return app.run(list(sys.argv if argv is None else ["bindymix", *argv]))
+    GLib.set_prgname("fusionline")
+    app = FusionLineApplication()
+    return app.run(list(sys.argv if argv is None else ["fusionline", *argv]))

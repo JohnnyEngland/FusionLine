@@ -1,4 +1,4 @@
-"""Punkt wejścia `python3 -m bindymix`."""
+"""Punkt wejścia `python3 -m fusionline`."""
 from __future__ import annotations
 
 import sys

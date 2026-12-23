@@ -1,4 +1,4 @@
-"""Okno główne BindyMix (GTK 4 + libadwaita)."""
+"""Okno główne FusionLine (GTK 4 + libadwaita)."""
 from __future__ import annotations
 
 import shutil
@@ -67,7 +67,7 @@ def _copy_sound_files(sources: list[Path], target_dir: Path) -> tuple[int, int, 
     return added, skipped, errors
 
 
-class BindyMixWindow(Adw.ApplicationWindow):
+class FusionLineWindow(Adw.ApplicationWindow):
     def __init__(self, app: Adw.Application) -> None:
         super().__init__(application=app, title=config.APP_NAME)
         self.config: dict[str, Any] = config.load_config()
@@ -162,7 +162,7 @@ class BindyMixWindow(Adw.ApplicationWindow):
         status_group.set_title("Wirtualny mikrofon")
         status_group.set_description("Jeden przełącznik udostępnia mikrofon i dźwięki z bindów rozmówcom.")
         self.mic_switch_row = Adw.SwitchRow()
-        self.mic_switch_row.set_title("Wirtualny mikrofon BindyMix")
+        self.mic_switch_row.set_title("Wirtualny mikrofon FusionLine")
         self.mic_switch_row.set_icon_name("audio-input-microphone-symbolic")
         self.mic_switch_row.set_subtitle("Sprawdzanie stanu…")
         self.mic_switch_row.connect("notify::active", self._on_mic_switch_toggled)
@@ -394,7 +394,7 @@ class BindyMixWindow(Adw.ApplicationWindow):
         self.autostart_row.set_title("Uruchamiaj wirtualny mikrofon przy logowaniu")
         self.autostart_row.set_icon_name("system-run-symbolic")
         self.autostart_row.set_subtitle(
-            "Po zalogowaniu BindyMix od razu udostępni mikrofon i bindy w Discordzie."
+            "Po zalogowaniu FusionLine od razu udostępni mikrofon i bindy w Discordzie."
         )
         self.autostart_row.connect("notify::active", self._on_autostart_toggled)
         start_group.add(self.autostart_row)

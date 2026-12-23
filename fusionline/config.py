@@ -1,4 +1,4 @@
-"""Konfiguracja i ścieżki aplikacji BindyMix."""
+"""Konfiguracja i ścieżki aplikacji FusionLine."""
 from __future__ import annotations
 
 import json
@@ -8,17 +8,19 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-APP_ID = "io.github.bindymix.BindyMix"
-APP_NAME = "BindyMix"
+APP_ID = "io.github.JohnnyEngland.FusionLine"
+APP_NAME = "FusionLine"
 APP_VERSION = "0.1.0"
 APP_COMMENT = "Prosty mikrofon wirtualny i soundboard oparty na PipeWire."
 
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
 DATA_HOME = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
-CONFIG_DIR = CONFIG_HOME / "bindymix"
+CONFIG_DIR = CONFIG_HOME / "fusionline"
 CONFIG_FILE = CONFIG_DIR / "config.json"
-AUTOSTART_FILE = CONFIG_HOME / "autostart" / "bindy-audio.desktop"
+LEGACY_CONFIG_FILE = CONFIG_HOME / "bindymix" / "config.json"
+AUTOSTART_FILE = CONFIG_HOME / "autostart" / "fusionline-audio.desktop"
+LEGACY_AUTOSTART_FILE = CONFIG_HOME / "autostart" / "bindy-audio.desktop"
 DEFAULT_SOUNDS_DIR = DATA_HOME / "bindy" / "sounds"
 
 AUDIO_SUFFIXES = (".mp3", ".ogg", ".oga", ".wav", ".flac", ".opus", ".m4a", ".aac")
@@ -83,8 +85,9 @@ def _clamp_volume(value: Any, default: int = 100) -> int:
 
 def load_config() -> dict[str, Any]:
     config = dict(DEFAULT_CONFIG)
+    source = CONFIG_FILE if CONFIG_FILE.is_file() else LEGACY_CONFIG_FILE
     try:
-        loaded = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+        loaded = json.loads(source.read_text(encoding="utf-8"))
         if isinstance(loaded, dict):
             config.update(loaded)
     except (OSError, ValueError):
@@ -114,9 +117,9 @@ def save_config(config: dict[str, Any]) -> None:
 
 
 def _script(kind: str, filename: str) -> str:
-    env_name = "BINDYMIX_AUDIO_SCRIPT" if kind == "audio" else "BINDYMIX_PLAY_SCRIPT"
+    env_name = "FUSIONLINE_AUDIO_SCRIPT" if kind == "audio" else "FUSIONLINE_PLAY_SCRIPT"
     candidates: list[Path] = []
-    env_value = os.environ.get(env_name)
+    env_value = os.environ.get(env_name) or os.environ.get(env_name.replace("FUSIONLINE_", "BINDYMIX_"))
     if env_value:
         candidates.append(Path(env_value).expanduser())
     candidates.append(PACKAGE_ROOT / "scripts" / filename)
@@ -138,16 +141,16 @@ def play_script() -> str:
 
 
 def launcher_path() -> str:
-    """Ścieżka do działającego programu bindymix (do wpisu autostartu)."""
-    env_value = os.environ.get("BINDYMIX_BIN")
+    """Ścieżka do działającego programu fusionline (do wpisu autostartu)."""
+    env_value = os.environ.get("FUSIONLINE_BIN") or os.environ.get("BINDYMIX_BIN")
     if env_value:
         candidate = Path(env_value).expanduser()
         if candidate.is_file():
             return str(candidate)
-    installed = Path.home() / ".local" / "bin" / "bindymix"
+    installed = Path.home() / ".local" / "bin" / "fusionline"
     if installed.is_file() and os.access(installed, os.X_OK):
         return str(installed)
-    dev = PACKAGE_ROOT / "bin" / "bindymix"
+    dev = PACKAGE_ROOT / "bin" / "fusionline"
     if dev.is_file():
         return str(dev)
     return str(installed)
@@ -162,24 +165,25 @@ def _exec_quote(value: str) -> str:
 
 
 def is_autostart_enabled() -> bool:
-    return AUTOSTART_FILE.is_file()
+    return AUTOSTART_FILE.is_file() or LEGACY_AUTOSTART_FILE.is_file()
 
 
 def set_autostart(enabled: bool, launcher: str | None = None) -> None:
     """Włącza/wyłącza autostart wirtualnego mikrofonu po zalogowaniu."""
     if not enabled:
-        try:
-            AUTOSTART_FILE.unlink()
-        except FileNotFoundError:
-            pass
+        for path in (AUTOSTART_FILE, LEGACY_AUTOSTART_FILE):
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                pass
         return
     target = launcher or launcher_path()
     AUTOSTART_FILE.parent.mkdir(parents=True, exist_ok=True)
     content = (
         "[Desktop Entry]\n"
         "Type=Application\n"
-        "Name=BindyMix audio (wirtualny mikrofon)\n"
-        "Comment=Wirtualny mikrofon BindyMix — uruchamiany po zalogowaniu\n"
+        "Name=FusionLine audio (wirtualny mikrofon)\n"
+        "Comment=Wirtualny mikrofon FusionLine — uruchamiany po zalogowaniu\n"
         f"Exec={_exec_quote(target)} --apply-audio\n"
         "Terminal=false\n"
         "NoDisplay=true\n"

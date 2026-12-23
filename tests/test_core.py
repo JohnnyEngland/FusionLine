@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from bindymix import backend, config
+from fusionline import backend, config
 
 
 class ConfigTests(unittest.TestCase):
@@ -19,16 +19,20 @@ class ConfigTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.config_home = self.root / "xdg-config"
         self.data_home = self.root / "xdg-data"
-        self.config_dir = self.config_home / "bindymix"
+        self.config_dir = self.config_home / "fusionline"
         self.config_file = self.config_dir / "config.json"
-        self.autostart_file = self.config_home / "autostart" / "bindy-audio.desktop"
+        self.autostart_file = self.config_home / "autostart" / "fusionline-audio.desktop"
+        self.legacy_config_file = self.config_home / "bindymix" / "config.json"
+        self.legacy_autostart_file = self.config_home / "autostart" / "bindy-audio.desktop"
         self.default_sounds = self.data_home / "bindy" / "sounds"
         self.patches = [
             mock.patch.object(config, "CONFIG_HOME", self.config_home),
             mock.patch.object(config, "DATA_HOME", self.data_home),
             mock.patch.object(config, "CONFIG_DIR", self.config_dir),
             mock.patch.object(config, "CONFIG_FILE", self.config_file),
+            mock.patch.object(config, "LEGACY_CONFIG_FILE", self.legacy_config_file),
             mock.patch.object(config, "AUTOSTART_FILE", self.autostart_file),
+            mock.patch.object(config, "LEGACY_AUTOSTART_FILE", self.legacy_autostart_file),
             mock.patch.object(config, "DEFAULT_SOUNDS_DIR", self.default_sounds),
         ]
         for patch in self.patches:
@@ -113,14 +117,28 @@ class ConfigTests(unittest.TestCase):
         cfg = config.load_config()
         self.assertEqual(cfg["sounds_dir"], str(self.default_sounds))
 
+    def test_legacy_config_is_loaded_when_new_config_missing(self) -> None:
+        self.legacy_config_file.parent.mkdir(parents=True)
+        self.legacy_config_file.write_text(
+            json.dumps({"sounds_dir": "/mnt/hdd/Bindy", "bind_volume": 75, "apps_audio": True}),
+            encoding="utf-8",
+        )
+        cfg = config.load_config()
+        self.assertEqual(cfg["sounds_dir"], "/mnt/hdd/Bindy")
+        self.assertEqual(cfg["bind_volume"], 75)
+        self.assertTrue(cfg["apps_audio"])
+
     def test_autostart_enable_and_disable(self) -> None:
-        config.set_autostart(True, launcher="/home/user/My Apps/bindymix")
+        config.set_autostart(True, launcher="/home/user/My Apps/fusionline")
         self.assertTrue(self.autostart_file.is_file())
         text = self.autostart_file.read_text(encoding="utf-8")
-        self.assertIn('Exec="/home/user/My Apps/bindymix" --apply-audio', text)
+        self.assertIn('Exec="/home/user/My Apps/fusionline" --apply-audio', text)
         self.assertIn("NoDisplay=true", text)
+        self.legacy_autostart_file.write_text("[Desktop Entry]\n", encoding="utf-8")
+        self.assertTrue(config.is_autostart_enabled())
         config.set_autostart(False)
         self.assertFalse(self.autostart_file.exists())
+        self.assertFalse(self.legacy_autostart_file.exists())
         # Wyłączenie po raz drugi nie może rzucać błędu.
         config.set_autostart(False)
 
@@ -257,7 +275,7 @@ class BackendPureTests(unittest.TestCase):
 class CopySoundsTests(unittest.TestCase):
     def setUp(self) -> None:
         # Import dopiero tutaj: window.py wymaga bibliotek GTK, ale nie ekranu.
-        from bindymix import window
+        from fusionline import window
 
         self.window = window
 
@@ -300,7 +318,7 @@ class CopySoundsTests(unittest.TestCase):
             backend.Device("alsa_input.b", "USB Audio"),
             backend.Device("alsa_input.c", "Built-in Mic"),
         )
-        choices = self.window.BindyMixWindow._device_choices(devices, "usb-missing", "Automatycznie")
+        choices = self.window.FusionLineWindow._device_choices(devices, "usb-missing", "Automatycznie")
         self.assertEqual(choices[0], ("", "Automatycznie"))
         self.assertEqual(choices[1], ("alsa_input.a", "USB Audio — alsa_input.a"))
         self.assertEqual(choices[3], ("alsa_input.c", "Built-in Mic"))

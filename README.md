@@ -1,8 +1,8 @@
-# BindyMix
+# FusionLine
 
 **Prosty mikrofon wirtualny i soundboard dla Linuxa (PipeWire) — w duchu Logitech Mixline.**
 
-BindyMix jednym przełącznikiem udostępnia w Discordzie (lub gdziekolwiek indziej) Twój
+FusionLine jednym przełącznikiem udostępnia w Discordzie (lub gdziekolwiek indziej) Twój
 mikrofon razem z dźwiękami z soundboardu. Klikasz kafelek z dźwiękiem — słyszą go
 rozmówcy i Ty. Ponowne kliknięcie tego samego kafelka zatrzymuje dźwięk, a kliknięcie
 innego przełącza dźwięk (gra zawsze tylko jeden). Opcjonalnie możesz też udostępnić
@@ -12,7 +12,7 @@ tych, które sam wskażesz, a nie cały system.
 Program jest natywny dla Linuxa, działa lokalnie (bez konta i chmury) i instaluje się
 w katalogu użytkownika — nie wymaga roota ani Flatpaka.
 
-![Okno miksera BindyMix](docs/screenshots/mixer.png)
+![Okno miksera FusionLine](docs/screenshots/mixer.png)
 
 ## Funkcje
 
@@ -30,11 +30,11 @@ w katalogu użytkownika — nie wymaga roota ani Flatpaka.
   (np. muzyka z jednej karty przeglądarki), bez reszty dźwięków systemu.
 - **Autostart** — wirtualny mikrofon może włączać się sam po zalogowaniu.
 - **Sterowanie z OpenDeck / Stream Deck** — akcja **Run Command** wywołuje
-  `bindymix --play "nazwa"`.
-- **Nie zależysz od okna** — po zamknięciu BindyMix dźwięki i wirtualny mikrofon
+  `fusionline --play "nazwa"`.
+- **Nie zależysz od okna** — po zamknięciu FusionLine dźwięki i wirtualny mikrofon
   działają dalej (do wylogowania albo do wyłączenia przełącznikiem).
 
-![Soundboard BindyMix](docs/screenshots/soundboard.png)
+![Soundboard FusionLine](docs/screenshots/soundboard.png)
 
 ## Jak to działa
 
@@ -54,6 +54,8 @@ Twój mikrofon ─► pętla │  "BindyMix"   ├──► "BindyMic" ──►
 - `bindy-audio.sh` tworzy wirtualne urządzenia: wyjście `Bindy` (bindy), opcjonalne
   wyjście `BindyApps` (wybrane aplikacje), miks `BindyMix` i źródło `BindyMic`,
   a przy wyłączeniu usuwa je i przywraca poprzednie domyślne wejście systemowe.
+  Nazwy urządzeń audio pozostały `Bindy*`, aby istniejące profile OpenDeck
+  i ustawienia Discorda działały bez przestawiania.
 - Wybrana aplikacja gra jednocześnie na `BindyApps` (stamtąd do `BindyMix` i do
   słuchawek), więc słyszysz ją normalnie, a rozmówcy dostają ją w mikrofonie.
 - `bindy-play` odtwarza dźwięk na `Bindy` przez `mpv` (albo `pw-play`/`paplay`).
@@ -81,21 +83,22 @@ Instalator sam sprawdza powyższe zależności i podpowiada brakujące pakiety.
 ## Instalacja
 
 ```bash
-tar -xzf bindymix-0.1.0.tar.gz     # albo: git clone <adres-repozytorium>
-cd BindyMix
+git clone https://github.com/JohnnyEngland/FusionLine.git
+cd FusionLine
+# albo rozpakuj paczkę: tar -xzf fusionline-0.1.0.tar.gz && cd FusionLine
 ./install.sh
 ```
 
 Instalator:
 
-- kopiuje aplikację do `~/.local/share/bindymix/`,
-- tworzy polecenie `~/.local/bin/bindymix` i wpis w menu „BindyMix”,
+- kopiuje aplikację do `~/.local/share/fusionline/`,
+- tworzy polecenie `~/.local/bin/fusionline` i wpis w menu „FusionLine”,
 - włącza autostart audio po zalogowaniu (możesz pominąć: `--no-autostart`),
 - od razu uruchamia wirtualny mikrofon (możesz pominąć: `--no-start`).
 
-Po instalacji uruchom **BindyMix** z menu aplikacji albo wpisz `bindymix`.
+Po instalacji uruchom **FusionLine** z menu aplikacji albo wpisz `fusionline`.
 Jeśli `~/.local/bin` nie jest w `PATH`, możesz przez chwilę używać pełnej ścieżki
-`~/.local/bin/bindymix` — w większości polskich konfiguracji KDE/GNOME ten katalog
+`~/.local/bin/fusionline` — w większości polskich konfiguracji KDE/GNOME ten katalog
 jest już w `PATH`.
 
 ### Pierwsze kroki
@@ -103,7 +106,7 @@ jest już w `PATH`.
 1. Otwórz zakładkę **Soundboard** i kliknij **Dodaj dźwięki** (albo wrzuć pliki
    audio do `~/.local/share/bindy/sounds/`). Swoją bibliotekę możesz też ustawić
    w **Ustawienia → Biblioteka dźwięków**.
-2. W zakładce **Mikser** włącz **Wirtualny mikrofon BindyMix** (przy pierwszym
+2. W zakładce **Mikser** włącz **Wirtualny mikrofon FusionLine** (przy pierwszym
    uruchomieniu robi to automatycznie).
 3. W Discordzie: **Ustawienia → Głos i wideo → Urządzenie wejściowe: Default**
    (lub `BindyMic`). Wyłącz **Krisp / redukcję szumów**, **eliminację echa**
@@ -125,7 +128,7 @@ ale nie trafiają do rozmówców.
 
 Możesz też zrobić to od strony systemu: w mikserze KDE/GNOME albo w `pavucontrol`
 ustaw wyjście wybranej aplikacji na **„BindyApps”**. Przekierowanie działa tak samo,
-a w BindyMix ta aplikacja pojawi się jako włączona.
+a w FusionLine ta aplikacja pojawi się jako włączona.
 
 Główny przełącznik **Dźwięk aplikacji** działa jak wyłącznik master: po jego
 wyłączeniu wszystkie przekierowane programy wracają na swoje zwykłe wyjście,
@@ -134,7 +137,7 @@ a wyjście `BindyApps` znika.
 Warto wiedzieć:
 
 - głośność przekierowanej aplikacji u rozmówców regulujesz suwakiem
-  **Głośność mikrofonu** w BindyMix albo głośnością tej aplikacji w systemie;
+  **Głośność mikrofonu** w FusionLine albo głośnością tej aplikacji w systemie;
   odsłuch w słuchawkach nadal działa normalnie;
 - jeśli aplikacja zostanie zamknięta i uruchomiona ponownie, jej strumień dostanie
   nowy numer i trzeba będzie ją przełączyć jeszcze raz (albo ustawić `BindyApps`
@@ -149,41 +152,41 @@ W OpenDeck utwórz akcję **Run Command** (plugin **OpenDeck Starter Pack**).
 W polu **Key down** wpisz:
 
 ```bash
-~/.local/bin/bindymix --play "nazwa-dzwieku"
+~/.local/bin/fusionline --play "nazwa-dzwieku"
 ```
 
 - `nazwa-dzwieku` to nazwa pliku bez rozszerzenia; dokładną listę wypisze
-  `bindymix --list`.
+  `fusionline --list`.
 - Ten sam klawisz ponownie naciśnięty zatrzymuje dźwięk; inny klawisz przełącza.
-- Klawisz **STOP** może wywoływać `~/.local/bin/bindymix --stop`.
+- Klawisz **STOP** może wywoływać `~/.local/bin/fusionline --stop`.
 
-BindyMix współpracuje też ze starą instalacją Bindy (`~/.local/bin/bindy-play`),
+FusionLine współpracuje też ze starą instalacją Bindy (`~/.local/bin/bindy-play`),
 jeśli ją masz — nie nadpisuje jej plików. Możesz stopniowo przepinać bindy na
-`bindymix --play`.
+`fusionline --play`.
 
 ## Polecenia
 
 ```bash
-bindymix                         # okno aplikacji
-bindymix --play "sus-violin"     # odtwórz dźwięk (albo zatrzymaj ten sam)
-bindymix --stop                  # zatrzymaj odtwarzanie
-bindymix --list                  # lista dźwięków z biblioteki
-bindymix --apply-audio           # (re)uruchom wirtualny mikrofon z konfiguracji
-bindymix --enable-autostart      # włącz autostart audio po zalogowaniu
-bindymix --disable-autostart     # wyłącz autostart audio
-bindymix --version
+fusionline                         # okno aplikacji
+fusionline --play "sus-violin"     # odtwórz dźwięk (albo zatrzymaj ten sam)
+fusionline --stop                  # zatrzymaj odtwarzanie
+fusionline --list                  # lista dźwięków z biblioteki
+fusionline --apply-audio           # (re)uruchom wirtualny mikrofon z konfiguracji
+fusionline --enable-autostart      # włącz autostart audio po zalogowaniu
+fusionline --disable-autostart     # wyłącz autostart audio
+fusionline --version
 ```
 
 Przydatne, gdy chcesz przeładować routing bez otwierania okna (np. po zmianie
 słuchawek):
 
 ```bash
-bindymix --apply-audio
+fusionline --apply-audio
 ```
 
 ## Konfiguracja
 
-Plik: `~/.config/bindymix/config.json`
+Plik: `~/.config/fusionline/config.json`
 
 | Pole | Znaczenie |
 |---|---|
@@ -197,14 +200,16 @@ Plik: `~/.config/bindymix/config.json`
 
 Większość ustawień zmienisz w samym oknie aplikacji. Plik jest zwykłym JSON-em,
 więc możesz go też edytować ręcznie (po zamknięciu okna), a potem uruchomić
-`bindymix --apply-audio`.
+`fusionline --apply-audio`.
 
-Autostart zapisuje się w `~/.config/autostart/bindy-audio.desktop` i wywołuje
-`~/.local/bin/bindymix --apply-audio`.
+Autostart zapisuje się w `~/.config/autostart/fusionline-audio.desktop` i wywołuje
+`~/.local/bin/fusionline --apply-audio`. Instalator automatycznie przenosi
+konfigurację z `~/.config/bindymix/config.json` (jeśli ją masz) i usuwa stary
+wpis autostartu `bindy-audio.desktop`.
 
 ## Zmiany w systemie audio
 
-BindyMix tworzy moduły PipeWire/PulseAudio tylko na czas działania wirtualnego
+FusionLine tworzy moduły PipeWire/PulseAudio tylko na czas działania wirtualnego
 mikrofonu i sprząta je po wyłączeniu:
 
 - `module-null-sink` → `Bindy`,
@@ -224,26 +229,26 @@ a domyślne wejście systemowe wraca do mikrofonu, który był ustawiony wcześn
   „Wirtualny mikrofon włączony”, czy `pactl get-default-source` zwraca `BindyMic`
   i czy Discord ma wejście `Default`/`BindyMic`. Wyłącz w Discordzie Krisp, AGC
   i redukcję echa. Jeśli przez chwilę nie ma dźwięku, uruchom
-  `bindymix --apply-audio` i połącz rozmowę ponownie.
+  `fusionline --apply-audio` i połącz rozmowę ponownie.
 - **Słychać tylko bindy, nie mnie** — przy starcie nie znaleziono mikrofonu.
   Sprawdź `pactl list short sources` i wybierz mikrofon ręcznie w zakładce
-  **Mikser** (albo zostaw „Automatycznie” i uruchom `bindymix --apply-audio`).
+  **Mikser** (albo zostaw „Automatycznie” i uruchom `fusionline --apply-audio`).
 - **Bindy są zbyt ciche / obcięte** — zwiększ suwak **Głośność bindów** w Mikserze
   lub `pactl set-sink-volume Bindy 120%`. Sprawdź też, czy w Discordzie wyłączone
   jest automatyczne wzmocnienie.
 - **Dźwięk jest, ale cichy dla mnie** — odpowiada za to ten sam suwak bindów
   (lokalny odsłuch idzie z `Bindy`), a nie suwak mikrofonu.
 - **Po zmianie słuchawek/mikrofonu dźwięk idzie w złe miejsce** — uruchom
-  `bindymix --apply-audio` albo wybierz urządzenie w Mikserze i przełącz
+  `fusionline --apply-audio` albo wybierz urządzenie w Mikserze i przełącz
   wirtualny mikrofon. Aktywna zmiana urządzenia od razu przełącza routing.
-- **Brak urządzeń po restarcie PipeWire** — otwórz BindyMix; aplikacja wykryje brak
+- **Brak urządzeń po restarcie PipeWire** — otwórz FusionLine; aplikacja wykryje brak
   wirtualnego mikrofonu i spróbuje go odtworzyć. Możesz też użyć
-  `bindymix --apply-audio`.
+  `fusionline --apply-audio`.
 - **Nie ma dźwięków na liście** — sprawdź folder w **Ustawieniach** i czy pliki mają
   jedno z rozszerzeń: `.mp3`, `.ogg`, `.oga`, `.wav`, `.flac`, `.opus`, `.m4a`,
   `.aac`. Podkatalogi nie są przeszukiwane.
 - **Brak okna / błąd GTK** — sprawdź zależności z tabeli powyżej i uruchom
-  `bindymix` w terminalu, żeby zobaczyć komunikat błędu.
+  `fusionline` w terminalu, żeby zobaczyć komunikat błędu.
 
 ## Odinstalowanie
 
@@ -263,7 +268,7 @@ dźwięków (bez zewnętrznej biblioteki, np. na dysku zewnętrznym):
 
 ## Licencja i dźwięki
 
-Kod BindyMix jest udostępniany na licencji MIT (zobacz [LICENSE](LICENSE)).
+Kod FusionLine jest udostępniany na licencji MIT (zobacz [LICENSE](LICENSE)).
 Projekt nie zawiera żadnych plików dźwiękowych — bibliotekę dodajesz sam.
 Nie jest powiązany z Logitechiem ani OpenDeckiem; „Mixline” to nazwa używana
 wyłącznie na zasadzie porównania funkcji.

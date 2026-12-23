@@ -1,4 +1,4 @@
-"""Warstwa audio BindyMix: wykrywanie urządzeń, sterowanie skryptami i stan odtwarzania."""
+"""Warstwa audio FusionLine: wykrywanie urządzeń, sterowanie skryptami i stan odtwarzania."""
 from __future__ import annotations
 
 import json
@@ -106,7 +106,7 @@ def _describe(entry: dict[str, Any]) -> str:
 
 
 def query_system() -> SystemAudioState:
-    """Sprawdź urządzenia audio i to, czy wirtualny mikrofon BindyMix działa."""
+    """Sprawdź urządzenia audio i to, czy wirtualny mikrofon FusionLine działa."""
     try:
         sources = _pactl_items("sources")
         sinks = _pactl_items("sinks")
@@ -237,7 +237,7 @@ def list_app_streams() -> tuple[AppStream, ...]:
         sink = sink_names.get(int(entry.get("sink", -1)), "")
         app = str(props.get("application.name") or "").strip()
         title = str(props.get("media.name") or "").strip()
-        # Wewnętrzne pętle BindyMix i odtwarzacz bindów nie są wybieralne.
+        # Wewnętrzne pętle FusionLine i odtwarzacz bindów nie są wybieralne.
         if sink == SINK_SOUNDS:
             continue
         if not app and title.startswith("loopback-"):

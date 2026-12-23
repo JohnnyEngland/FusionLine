@@ -1,19 +1,27 @@
 #!/usr/bin/env bash
-# Instalator BindyMix dla bieżącego użytkownika (bez roota).
+# Instalator FusionLine dla bieżącego użytkownika (bez roota).
 # Użycie: ./install.sh [--no-autostart] [--no-start] [--uninstall] [--purge]
 set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
-APP_DIR="$DATA_HOME/bindymix"
+APP_DIR="$DATA_HOME/fusionline"
 BIN_DIR="$HOME/.local/bin"
-LAUNCHER="$BIN_DIR/bindymix"
+LAUNCHER="$BIN_DIR/fusionline"
 DESKTOP_DIR="$DATA_HOME/applications"
-DESKTOP_FILE="$DESKTOP_DIR/io.github.bindymix.BindyMix.desktop"
+DESKTOP_FILE="$DESKTOP_DIR/io.github.JohnnyEngland.FusionLine.desktop"
 ICON_DIR="$DATA_HOME/icons/hicolor/scalable/apps"
-ICON_FILE="$ICON_DIR/io.github.bindymix.BindyMix.svg"
-AUTOSTART_FILE="$CONFIG_HOME/autostart/bindy-audio.desktop"
+ICON_FILE="$ICON_DIR/io.github.JohnnyEngland.FusionLine.svg"
+AUTOSTART_FILE="$CONFIG_HOME/autostart/fusionline-audio.desktop"
+
+# Starsza instalacja BindyMix — dane są przenoszone, a nie nadpisywane.
+LEGACY_APP_DIR="$DATA_HOME/bindymix"
+LEGACY_LAUNCHER="$BIN_DIR/bindymix"
+LEGACY_DESKTOP_FILE="$DESKTOP_DIR/io.github.bindymix.BindyMix.desktop"
+LEGACY_ICON_FILE="$ICON_DIR/io.github.bindymix.BindyMix.svg"
+LEGACY_AUTOSTART_FILE="$CONFIG_HOME/autostart/bindy-audio.desktop"
+LEGACY_CONFIG_DIR="$CONFIG_HOME/bindymix"
 
 NO_AUTOSTART=0
 NO_START=0
@@ -23,7 +31,7 @@ PURGE=0
 usage() {
 	cat <<EOF
 Użycie: ./install.sh [opcje]
-  (bez opcji)       zainstaluj BindyMix, włącz autostart i uruchom audio
+  (bez opcji)       zainstaluj FusionLine, włącz autostart i uruchom audio
   --no-autostart    nie włączaj uruchamiania audio po zalogowaniu
   --no-start        nie uruchamiaj audio od razu po instalacji
   --uninstall       usuń aplikację (zostaw dźwięki i konfigurację)
@@ -116,7 +124,7 @@ PY
 
 stop_running_audio() {
 	local stopper=""
-	for candidate in "$APP_DIR/scripts/bindy-audio.sh" "$HOME/.local/bin/bindy-audio.sh"; do
+	for candidate in "$APP_DIR/scripts/bindy-audio.sh" "$LEGACY_APP_DIR/scripts/bindy-audio.sh" "$HOME/.local/bin/bindy-audio.sh"; do
 		if [[ -x "$candidate" ]]; then
 			stopper="$candidate"
 			break
@@ -129,21 +137,24 @@ stop_running_audio() {
 }
 
 uninstall() {
-	info "Odinstalowywanie BindyMix"
+	info "Odinstalowywanie FusionLine"
 	stop_running_audio
-	rm -f "$AUTOSTART_FILE" "$DESKTOP_FILE" "$ICON_FILE"
+	rm -f "$AUTOSTART_FILE" "$LEGACY_AUTOSTART_FILE" "$DESKTOP_FILE" "$LEGACY_DESKTOP_FILE" "$ICON_FILE" "$LEGACY_ICON_FILE"
 	if [[ -L "$LAUNCHER" || -f "$LAUNCHER" ]]; then
 		rm -f "$LAUNCHER"
 	fi
-	rm -rf "$APP_DIR"
+	if [[ -L "$LEGACY_LAUNCHER" || -f "$LEGACY_LAUNCHER" ]]; then
+		rm -f "$LEGACY_LAUNCHER"
+	fi
+	rm -rf "$APP_DIR" "$LEGACY_APP_DIR"
 	if ((PURGE)); then
-		rm -rf "$CONFIG_HOME/bindymix" "$DATA_HOME/bindy/sounds"
+		rm -rf "$CONFIG_HOME/fusionline" "$LEGACY_CONFIG_DIR" "$DATA_HOME/bindy/sounds"
 		# Usuń pusty katalog programu, jeśli został.
 		rmdir "$DATA_HOME/bindy" 2>/dev/null || true
 		ok "usunięto konfigurację i domyślny folder dźwięków ( --purge )"
 	fi
 	refresh_caches
-	ok "BindyMix odinstalowany"
+	ok "FusionLine odinstalowany"
 	if ((!PURGE)); then
 		echo "Dźwięki i konfiguracja zostały na miejscu. Użyj --purge, aby usunąć też konfigurację."
 	fi
@@ -156,27 +167,51 @@ if ((UNINSTALL)); then
 	exit 0
 fi
 
-[[ -f "$ROOT/bin/bindymix" && -d "$ROOT/bindymix" ]] || die "uruchom instalator z katalogu repozytorium BindyMix"
+[[ -f "$ROOT/bin/fusionline" && -d "$ROOT/fusionline" ]] || die "uruchom instalator z katalogu repozytorium FusionLine"
 [[ -f "$ROOT/scripts/bindy-audio.sh" && -f "$ROOT/scripts/bindy-play" ]] || die "brak skryptów audio w $ROOT/scripts"
 
-info "Instalowanie BindyMix"
+info "Instalowanie FusionLine"
+
+migrate_legacy() {
+	local migrated=0
+	if [[ -d "$LEGACY_APP_DIR" || -f "$LEGACY_DESKTOP_FILE" || -L "$LEGACY_LAUNCHER" || -f "$LEGACY_AUTOSTART_FILE" ]]; then
+		stop_running_audio
+		rm -f "$LEGACY_AUTOSTART_FILE" "$LEGACY_DESKTOP_FILE" "$LEGACY_ICON_FILE"
+		if [[ -L "$LEGACY_LAUNCHER" || -f "$LEGACY_LAUNCHER" ]]; then
+			rm -f "$LEGACY_LAUNCHER"
+		fi
+		rm -rf "$LEGACY_APP_DIR"
+		migrated=1
+	fi
+	if [[ -f "$LEGACY_CONFIG_DIR/config.json" && ! -f "$CONFIG_HOME/fusionline/config.json" ]]; then
+		mkdir -p "$CONFIG_HOME/fusionline"
+		cp -a "$LEGACY_CONFIG_DIR/config.json" "$CONFIG_HOME/fusionline/config.json"
+		ok "przeniesiono konfigurację z $LEGACY_CONFIG_DIR"
+		migrated=1
+	fi
+	if ((migrated)); then
+		ok "usunięto starą instalację BindyMix (dźwięki i ~/.local/bin/bindy-play zostały)"
+	fi
+}
+migrate_legacy
+
 mkdir -p "$APP_DIR" "$BIN_DIR" "$DESKTOP_DIR" "$ICON_DIR"
 
 # Kopia aplikacji (bez śmieci Pythona z repozytorium).
-rm -rf "$APP_DIR/bindymix" "$APP_DIR/bin" "$APP_DIR/scripts" "$APP_DIR/data"
-cp -a "$ROOT/bindymix" "$ROOT/bin" "$ROOT/scripts" "$ROOT/data" "$APP_DIR/"
+rm -rf "$APP_DIR/fusionline" "$APP_DIR/bin" "$APP_DIR/scripts" "$APP_DIR/data"
+cp -a "$ROOT/fusionline" "$ROOT/bin" "$ROOT/scripts" "$ROOT/data" "$APP_DIR/"
 find "$APP_DIR" -type d -name '__pycache__' -prune -exec rm -rf {} + 2>/dev/null || true
 find "$APP_DIR" -type f -name '*.py[co]' -delete 2>/dev/null || true
 [[ -f "$ROOT/LICENSE" ]] && cp -a "$ROOT/LICENSE" "$APP_DIR/LICENSE"
 [[ -f "$ROOT/README.md" ]] && cp -a "$ROOT/README.md" "$APP_DIR/README.md"
-chmod +x "$APP_DIR/bin/bindymix" "$APP_DIR/scripts/bindy-audio.sh" "$APP_DIR/scripts/bindy-play"
+chmod +x "$APP_DIR/bin/fusionline" "$APP_DIR/scripts/bindy-audio.sh" "$APP_DIR/scripts/bindy-play"
 ok "aplikacja: $APP_DIR"
 
-ln -sfn "$APP_DIR/bin/bindymix" "$LAUNCHER"
+ln -sfn "$APP_DIR/bin/fusionline" "$LAUNCHER"
 ok "polecenie: $LAUNCHER"
 
 # Wpis w menu z absolutną ścieżką do launcher-a.
-python3 - "$ROOT/data/io.github.bindymix.BindyMix.desktop" "$DESKTOP_FILE" "$LAUNCHER" <<'PY'
+python3 - "$ROOT/data/io.github.JohnnyEngland.FusionLine.desktop" "$DESKTOP_FILE" "$LAUNCHER" <<'PY'
 import re
 import sys
 from pathlib import Path
@@ -197,7 +232,7 @@ Path(destination).write_text(text, encoding="utf-8")
 PY
 ok "menu: $DESKTOP_FILE"
 
-install -m 644 "$ROOT/data/icons/hicolor/scalable/apps/io.github.bindymix.BindyMix.svg" "$ICON_FILE"
+install -m 644 "$ROOT/data/icons/hicolor/scalable/apps/io.github.JohnnyEngland.FusionLine.svg" "$ICON_FILE"
 ok "ikona: $ICON_FILE"
 refresh_caches
 
@@ -215,15 +250,15 @@ else
 	if command -v pactl >/dev/null 2>&1 && ! pactl info >/dev/null 2>&1; then
 		warn "PipeWire/PulseAudio nie odpowiada — audio uruchomi się przy następnym logowaniu"
 	elif "$LAUNCHER" --apply-audio >/dev/null; then
-		ok "wirtualny mikrofon BindyMix jest aktywny"
+		ok "wirtualny mikrofon FusionLine jest aktywny"
 	else
-		warn "nie udało się uruchomić audio teraz — uruchom BindyMix albo zaloguj się ponownie"
+		warn "nie udało się uruchomić audio teraz — uruchom FusionLine albo zaloguj się ponownie"
 	fi
 fi
 
 echo
 info "Gotowe!"
-echo "  Uruchom z menu jako „BindyMix” albo wpisz: bindymix"
+echo "  Uruchom z menu jako „FusionLine” albo wpisz: fusionline"
 echo "  Dźwięki dodasz w zakładce Soundboard przyciskiem „Dodaj dźwięki”."
 echo "  W Discordzie wybierz mikrofon „Default” lub „BindyMic”."
 echo "  Odinstalowanie: $ROOT/install.sh --uninstall  (albo uninstall.sh)"

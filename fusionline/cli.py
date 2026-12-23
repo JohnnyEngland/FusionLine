@@ -1,4 +1,4 @@
-"""Polecenia CLI BindyMix (bez importowania GTK)."""
+"""Polecenia CLI FusionLine (bez importowania GTK)."""
 from __future__ import annotations
 
 import argparse
@@ -10,8 +10,8 @@ from . import __version__
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="bindymix",
-        description="BindyMix — mikrofon wirtualny i soundboard dla PipeWire.",
+        prog="fusionline",
+        description="FusionLine — mikrofon wirtualny i soundboard dla PipeWire.",
     )
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--play", metavar="NAZWA", help="odtwórz dźwięk (ponowne wywołanie tego samego zatrzymuje go)")
@@ -20,18 +20,18 @@ def _build_parser() -> argparse.ArgumentParser:
     group.add_argument("--apply-audio", action="store_true", help="włącz wirtualny mikrofon z zapisaną konfiguracją")
     group.add_argument("--enable-autostart", action="store_true", help="włącz uruchamianie audio po zalogowaniu")
     group.add_argument("--disable-autostart", action="store_true", help="wyłącz uruchamianie audio po zalogowaniu")
-    parser.add_argument("--version", action="version", version=f"BindyMix {__version__}")
+    parser.add_argument("--version", action="version", version=f"FusionLine {__version__}")
     return parser
 
 
 def _exec_play_script(script: str, args: list[str], env: dict[str, str]) -> int:
     if not os.path.isfile(script) or not os.access(script, os.X_OK):
-        print(f"bindymix: brak skryptu odtwarzania: {script}", file=sys.stderr)
+        print(f"fusionline: brak skryptu odtwarzania: {script}", file=sys.stderr)
         return 1
     try:
         os.execve(script, [script, *args], env)
     except OSError as exc:
-        print(f"bindymix: nie można uruchomić {script}: {exc}", file=sys.stderr)
+        print(f"fusionline: nie można uruchomić {script}: {exc}", file=sys.stderr)
         return 1
 
 
@@ -68,7 +68,7 @@ def main(argv: list[str] | None = None) -> int | None:
         try:
             output = backend.start_audio(cfg)
         except backend.BackendError as exc:
-            print(f"bindymix: nie udało się włączyć audio: {exc}", file=sys.stderr)
+            print(f"fusionline: nie udało się włączyć audio: {exc}", file=sys.stderr)
             return 1
         if output:
             print(output)

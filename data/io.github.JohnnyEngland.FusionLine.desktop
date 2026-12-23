@@ -1,15 +1,15 @@
 [Desktop Entry]
 Type=Application
-Name=BindyMix
+Name=FusionLine
 GenericName=Audio Mixer
 GenericName[pl]=Mikser audio
 Comment=Simple virtual microphone and soundboard for PipeWire
 Comment[pl]=Prosty mikrofon wirtualny i soundboard dla PipeWire
-Exec=bindymix
-Icon=io.github.bindymix.BindyMix
+Exec=fusionline
+Icon=io.github.JohnnyEngland.FusionLine
 Terminal=false
 Categories=AudioVideo;Audio;Mixer;
 Keywords=audio;microphone;mixer;soundboard;discord;stream;deck;
 Keywords[pl]=audio;mikrofon;mikser;soundboard;discord;stream;deck;
 StartupNotify=true
-StartupWMClass=io.github.bindymix.BindyMix
+StartupWMClass=io.github.JohnnyEngland.FusionLine

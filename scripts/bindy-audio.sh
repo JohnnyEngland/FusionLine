@@ -10,7 +10,7 @@
 #   - z BINDY_APPS_AUDIO=1 dodatkowo:
 #       BindyApps -> BindyMix (wybrane aplikacje dla rozmówców)
 #       BindyApps -> słuchawki (żebyś Ty też je słyszał)
-#     aplikacje wybiera się w GUI BindyMix albo ustawiając ich wyjście na BindyApps.
+#     aplikacje wybiera się w GUI FusionLine albo ustawiając ich wyjście na BindyApps.
 #
 # Użycie:
 #   ./bindy-audio.sh start      # uruchom (domyślne)
@@ -29,7 +29,7 @@ DESC_MIX="BindyMix (mikrofon + bindy)"
 DESC_APPS="BindyApps (wybrane aplikacje dla mikrofonu)"
 DESC_MIC="BindyMic (mikrofon + bindy)"
 LATENCY_MS=20
-# Opcjonalne wymuszenie urządzeń i poziomów (używane przez GUI BindyMix).
+# Opcjonalne wymuszenie urządzeń i poziomów (używane przez GUI FusionLine).
 MIC_OVERRIDE="${BINDY_MIC_SOURCE:-}"
 OUT_OVERRIDE="${BINDY_OUT_SINK:-}"
 sanitize_volume() {
@@ -276,7 +276,7 @@ start() {
 	save_id mic-remap "$id"
 
 	# Stałe, przewidywalne poziomy głośności (możesz zmienić w pavucontrol
-	# albo suwakami w BindyMix).
+	# albo suwakami w FusionLine).
 	pactl set-sink-mute "$SINK_SOUNDS" 0 2>/dev/null || true
 	pactl set-sink-volume "$SINK_SOUNDS" "${VOL_SOUNDS}%" 2>/dev/null || true
 	pactl set-sink-mute "$SINK_MIX" 0 2>/dev/null || true
@@ -306,7 +306,7 @@ start() {
 	echo "Bindy audio gotowe."
 	echo "  Dźwięki graj na:              $SINK_SOUNDS   (np. bindy-play NAZWA)"
 	if ((APPS_AUDIO)); then
-		echo "  Wybrane aplikacje:            ustaw wyjście na $SINK_APPS (lub przełącz w BindyMix)"
+		echo "  Wybrane aplikacje:            ustaw wyjście na $SINK_APPS (lub przełącz w FusionLine)"
 	fi
 	echo "  Domyślne wejście systemowe:   $SOURCE_MIC (mikrofon + bindy)"
 	echo "  W Discordzie wystarczy wejście: Default"
@@ -325,7 +325,7 @@ install_self() {
 [Desktop Entry]
 Type=Application
 Name=Bindy audio (wirtualny mikrofon)
-Comment=Wirtualny mikrofon BindyMix dla Discorda
+Comment=Wirtualny mikrofon FusionLine dla Discorda
 Exec=$INSTALL_BIN start
 Terminal=false
 NoDisplay=true
