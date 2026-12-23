@@ -1,0 +1,219 @@
+#!/usr/bin/env bash
+# bindy-play — odtwarza dźwięk z biblioteki Bindy na wirtualnym wyjściu "Bindy"
+# (to wyjście jest zmiksowane do "BindyMix", czyli domyślnego mikrofonu widocznego
+#  w Discordzie, i jednocześnie odsłuchiwane na Twoich słuchawkach/głośnikach).
+#
+# Kliknięcie tego samego dźwięku ponownie zatrzymuje odtwarzanie (przełącznik).
+# Kliknięcie innego dźwięku zatrzymuje poprzedni i włącza nowy (jeden naraz).
+set -euo pipefail
+
+SELF_DIR=$(cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)
+SOUNDS_DIR="${BINDY_SOUNDS_DIR:-$SELF_DIR/sounds}"
+DEVICE="${BINDY_DEVICE:-Bindy}"
+EXTENSIONS=(ogg oga wav mp3 flac opus m4a aac)
+
+STATE_DIR="${XDG_RUNTIME_DIR:-/tmp}/bindy-play"
+if [[ -z "${XDG_RUNTIME_DIR:-}" ]]; then
+	STATE_DIR="/tmp/bindy-play-$(id -u)"
+fi
+PID_FILE="$STATE_DIR/current.pid"
+FILE_FILE="$STATE_DIR/current.file"
+LOCK_FILE="$STATE_DIR/lock"
+
+die() { echo "bindy-play: $*" >&2; exit 1; }
+
+usage() {
+	cat <<EOF
+Użycie: bindy-play [opcje] <nazwa|plik>
+  <nazwa>        dźwięk z biblioteki bez rozszerzenia, np. do-lewiatana-jeden-krok
+  <plik>         bezpośrednia ścieżka do pliku audio
+  -l, --list     wypisz dostępne dźwięki
+  -s, --stop     zatrzymaj aktualnie odtwarzany dźwięk
+  -h, --help     ta pomoc
+
+Ponowne kliknięcie tego samego dźwięku zatrzymuje odtwarzanie.
+Włączenie innego dźwięku zatrzymuje poprzedni.
+
+Biblioteka dźwięków: $SOUNDS_DIR oraz $SELF_DIR
+Wyjście audio:      $DEVICE
+EOF
+}
+
+list_sounds() {
+	local d
+	for d in "$SOUNDS_DIR" "$SELF_DIR"; do
+		[[ -d "$d" ]] || continue
+		find "$d" -maxdepth 1 -type f \
+			\( -iname '*.ogg' -o -iname '*.oga' -o -iname '*.wav' -o -iname '*.mp3' \
+			-o -iname '*.flac' -o -iname '*.opus' -o -iname '*.m4a' -o -iname '*.aac' \) \
+			-printf '%f\n' 2>/dev/null
+	done | sed -E 's/\.[^.]+$//' | LC_ALL=C sort -fu
+}
+
+stop_all() {
+	local pid=""
+	if [[ -f "$PID_FILE" ]]; then
+		pid=$(cat "$PID_FILE" 2>/dev/null || true)
+	fi
+	if is_player_pid "$pid"; then
+		: > "$STATE_DIR/killed.$pid" 2>/dev/null || true
+		kill -TERM "$pid" 2>/dev/null || true
+	fi
+	rm -f "$PID_FILE" "$FILE_FILE"
+	# Sprzątanie po starych/nieśledzonych procesach odtwarzających na wyjściu Bindy.
+	pkill -f -- "audio-device=pulse/$DEVICE" 2>/dev/null || true
+	pkill -f -- "pw-play --target=$DEVICE" 2>/dev/null || true
+	pkill -f -- "paplay --device=$DEVICE" 2>/dev/null || true
+}
+
+find_sound() {
+	local query="$1" name d ext f
+	name="${query##*/}"
+	name="${name%.*}"
+	shopt -s nocaseglob nullglob
+	for d in "$SOUNDS_DIR" "$SELF_DIR"; do
+		[[ -d "$d" ]] || continue
+		for ext in "${EXTENSIONS[@]}"; do
+			for f in "$d/$name".$ext; do
+				if [[ -f "$f" ]]; then
+					printf '%s\n' "$f"
+					shopt -u nocaseglob nullglob
+					return 0
+				fi
+			done
+		done
+	done
+	shopt -u nocaseglob nullglob
+	return 1
+}
+
+is_player_pid() {
+	local pid="${1:-}" cmd=""
+	[[ "$pid" =~ ^[0-9]+$ ]] || return 1
+	[[ -r "/proc/$pid/cmdline" ]] || return 1
+	cmd=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null) || return 1
+	[[ -n "$cmd" ]] || return 1
+	[[ "$cmd" == *"pulse/$DEVICE"* || "$cmd" == *"--target=$DEVICE"* || "$cmd" == *"--device=$DEVICE"* ]]
+}
+
+case "${1:-}" in
+	"") usage; exit 2 ;;
+	-h|--help) usage; exit 0 ;;
+	-l|--list) list_sounds; exit 0 ;;
+	-s|--stop)
+		mkdir -p "$STATE_DIR"
+		exec 9>"$LOCK_FILE"
+		flock -w 10 9 || true
+		stop_all
+		flock -u 9 2>/dev/null || true
+		exit 0
+		;;
+esac
+
+arg="$1"
+file=""
+
+if [[ -f "$arg" ]]; then
+	file="$arg"
+else
+	file=$(find_sound "$arg" || true)
+	if [[ -z "$file" ]]; then
+		echo "bindy-play: nie znaleziono dźwięku '$arg' w $SOUNDS_DIR ani w $SELF_DIR" >&2
+		available=$(list_sounds || true)
+		if [[ -n "$available" ]]; then
+			echo "Dostępne dźwięki:" >&2
+			printf '%s\n' "$available" | sed 's/^/  /' >&2
+		else
+			echo "Biblioteka jest pusta – wrzuć pliki audio do: $SELF_DIR" >&2
+		fi
+		exit 1
+	fi
+fi
+file=$(readlink -f -- "$file")
+
+sink_exists() {
+	pactl list short sinks 2>/dev/null | awk '{print $2}' | grep -Fxq "$DEVICE"
+}
+
+# Upewnij się, że wirtualne wyjście istnieje (np. po restarcie PipeWire).
+if command -v pactl >/dev/null 2>&1 && ! sink_exists; then
+	for starter in "$SELF_DIR/bindy-audio.sh" "$HOME/.local/bin/bindy-audio.sh"; do
+		if [[ -x "$starter" ]]; then
+			"$starter" start >/dev/null 2>&1 || true
+			sink_exists && break
+		fi
+	done
+fi
+if command -v pactl >/dev/null 2>&1 && ! sink_exists; then
+	die "brak wirtualnego wyjścia '$DEVICE' – uruchom bindy-audio.sh start"
+fi
+
+mkdir -p "$STATE_DIR"
+exec 9>"$LOCK_FILE"
+flock -w 10 9 || die "nie można uzyskać blokady stanu"
+
+current_pid=$(cat "$PID_FILE" 2>/dev/null || true)
+current_file=$(cat "$FILE_FILE" 2>/dev/null || true)
+
+# Ponowne kliknięcie tego samego przycisku = wyłącz odtwarzanie.
+if is_player_pid "$current_pid" && [[ "$current_file" == "$file" ]]; then
+	: > "$STATE_DIR/killed.$current_pid" 2>/dev/null || true
+	kill -TERM "$current_pid" 2>/dev/null || true
+	rm -f "$PID_FILE" "$FILE_FILE"
+	flock -u 9 2>/dev/null || true
+	exit 0
+fi
+
+# Nowy dźwięk (lub poprzedni już się skończył) – zatrzymaj stary i włącz nowy.
+stop_all
+
+if command -v mpv >/dev/null 2>&1; then
+	mpv --no-config --no-video --really-quiet --audio-device="pulse/$DEVICE" -- "$file" &
+elif command -v pw-play >/dev/null 2>&1; then
+	pw-play --target="$DEVICE" -- "$file" &
+elif command -v paplay >/dev/null 2>&1; then
+	paplay --device="$DEVICE" -- "$file" &
+else
+	flock -u 9 2>/dev/null || true
+	die "brak odtwarzacza audio (mpv / pw-play / paplay)"
+fi
+
+pid=$!
+printf '%s\n' "$pid" > "$PID_FILE"
+printf '%s\n' "$file" > "$FILE_FILE"
+
+cleanup_signal() {
+	if is_player_pid "$pid"; then
+		kill -TERM "$pid" 2>/dev/null || true
+	fi
+	if [[ "$(cat "$PID_FILE" 2>/dev/null || true)" == "$pid" ]]; then
+		rm -f "$PID_FILE" "$FILE_FILE"
+	fi
+	exit 0
+}
+trap cleanup_signal TERM INT HUP
+
+flock -u 9 2>/dev/null || true
+
+set +e
+wait "$pid"
+status=$?
+set -e
+
+was_killed=0
+if [[ -f "$STATE_DIR/killed.$pid" ]]; then
+	rm -f "$STATE_DIR/killed.$pid"
+	was_killed=1
+fi
+
+flock -w 10 9 2>/dev/null || true
+if [[ "$(cat "$PID_FILE" 2>/dev/null || true)" == "$pid" ]]; then
+	rm -f "$PID_FILE" "$FILE_FILE"
+fi
+flock -u 9 2>/dev/null || true
+
+# Przerwanie przez użytkownika (toggle/stop) to nie błąd.
+if [[ "$was_killed" -eq 1 || "$status" -eq 143 || "$status" -eq 130 || "$status" -eq 129 ]]; then
+	exit 0
+fi
+exit "$status"

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Launcher BindyMix — działa zarówno z repozytorium, jak i z ~/.local/bin (symlink).
+set -euo pipefail
+SELF=$(readlink -f -- "$0")
+ROOT=$(cd -- "$(dirname -- "$SELF")/.." && pwd)
+export PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}"
+exec python3 -m bindymix "$@"

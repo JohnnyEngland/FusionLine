@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2563eb"/>
+      <stop offset="0.55" stop-color="#4f46e5"/>
+      <stop offset="1" stop-color="#7c3aed"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="0.55" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="10" y="10" width="236" height="236" rx="56" fill="url(#bg)"/>
+  <rect x="10" y="10" width="236" height="236" rx="56" fill="url(#shine)"/>
+
+  <!-- dźwięki po bokach -->
+  <g fill="#ffffff">
+    <rect x="38" y="114" width="12" height="34" rx="6" opacity="0.55"/>
+    <rect x="58" y="96" width="12" height="70" rx="6" opacity="0.8"/>
+    <rect x="186" y="96" width="12" height="70" rx="6" opacity="0.8"/>
+    <rect x="206" y="114" width="12" height="34" rx="6" opacity="0.55"/>
+  </g>
+
+  <!-- mikrofon -->
+  <rect x="104" y="48" width="48" height="88" rx="24" fill="#ffffff"/>
+  <path d="M84 112v6c0 24.3 19.7 44 44 44s44-19.7 44-44v-6" fill="none" stroke="#ffffff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M128 166v28M102 198h52" fill="none" stroke="#ffffff" stroke-width="11" stroke-linecap="round"/>
+</svg>
