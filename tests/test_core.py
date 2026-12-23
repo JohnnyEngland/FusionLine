@@ -209,6 +209,32 @@ class BackendPureTests(unittest.TestCase):
         self.assertFalse(state.active)
         self.assertIn("brak pactl", state.error)
 
+    def test_list_app_streams_filters_internal_streams(self) -> None:
+        inputs = [
+            {"index": 10, "sink": 53, "properties": {"application.name": "Firefox", "media.name": "YouTube"}},
+            {"index": 11, "sink": 7154, "properties": {"application.name": "mpv", "media.name": "bmw-bong.mp3"}},
+            {"index": 12, "sink": 7153, "properties": {"application.name": None, "media.name": "loopback-1-2 output"}},
+            {"index": 13, "sink": 7155, "properties": {"application.name": "Spotify", "media.name": ""}},
+        ]
+        sinks = [
+            {"index": 53, "name": "alsa_output.headphones"},
+            {"index": 7153, "name": backend.SINK_MIX},
+            {"index": 7155, "name": backend.SINK_APPS},
+            {"index": 7154, "name": backend.SINK_SOUNDS},
+        ]
+        with mock.patch.object(backend, "_pactl_json", side_effect=[inputs, sinks]):
+            streams = backend.list_app_streams()
+        self.assertEqual([s.index for s in streams], [10, 13])
+        self.assertEqual(streams[0].app, "Firefox")
+        self.assertEqual(streams[0].sink, "alsa_output.headphones")
+        self.assertEqual(streams[1].sink, backend.SINK_APPS)
+        self.assertIn(backend.SINK_APPS, backend.VIRTUAL_SINKS)
+
+    def test_move_app_stream_calls_pactl(self) -> None:
+        with mock.patch.object(backend, "_run", return_value=self._completed()) as run:
+            backend.move_app_stream(10, backend.SINK_APPS)
+        run.assert_called_once_with(["pactl", "move-sink-input", "10", backend.SINK_APPS], timeout=5.0)
+
     def test_play_env_contains_configuration(self) -> None:
         env = backend.play_env(
             {

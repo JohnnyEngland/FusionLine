@@ -12,9 +12,10 @@ from typing import Any
 
 SINK_SOUNDS = "Bindy"
 SINK_MIX = "BindyMix"
+SINK_APPS = "BindyApps"
 SOURCE_MIC = "BindyMic"
-VIRTUAL_SINKS = frozenset({SINK_SOUNDS, SINK_MIX})
-VIRTUAL_SOURCES = frozenset({SOURCE_MIC, f"{SINK_SOUNDS}.monitor", f"{SINK_MIX}.monitor"})
+VIRTUAL_SINKS = frozenset({SINK_SOUNDS, SINK_MIX, SINK_APPS})
+VIRTUAL_SOURCES = frozenset({SOURCE_MIC, f"{SINK_SOUNDS}.monitor", f"{SINK_MIX}.monitor", f"{SINK_APPS}.monitor"})
 
 
 class BackendError(RuntimeError):
@@ -42,6 +43,16 @@ class Playback:
     pid: int
     file: str
     name: str
+
+
+@dataclass(frozen=True)
+class AppStream:
+    """Strumień wyjściowy jednej aplikacji (pactl sink-input)."""
+
+    index: int
+    app: str
+    title: str
+    sink: str
 
 
 def _run(argv: list[str], *, timeout: float = 5.0) -> subprocess.CompletedProcess[str]:
@@ -206,6 +217,43 @@ def set_sink_volume(sink: str, percent: int) -> None:
 def apply_volumes(config: dict[str, Any]) -> None:
     set_sink_volume(SINK_SOUNDS, int(config.get("bind_volume", 100)))
     set_sink_volume(SINK_MIX, int(config.get("mic_volume", 100)))
+
+
+def list_app_streams() -> tuple[AppStream, ...]:
+    """Aplikacje aktualnie odtwarzające dźwięk (bez naszych pętli i bindów)."""
+    try:
+        inputs = _pactl_json("sink-inputs")
+        sinks = _pactl_json("sinks")
+    except BackendError:
+        return ()
+    sink_names = {int(entry.get("index", -1)): str(entry.get("name") or "") for entry in sinks}
+    streams: list[AppStream] = []
+    for entry in inputs:
+        try:
+            index = int(entry["index"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        props = entry.get("properties") or {}
+        sink = sink_names.get(int(entry.get("sink", -1)), "")
+        app = str(props.get("application.name") or "").strip()
+        title = str(props.get("media.name") or "").strip()
+        # Wewnętrzne pętle BindyMix i odtwarzacz bindów nie są wybieralne.
+        if sink == SINK_SOUNDS:
+            continue
+        if not app and title.startswith("loopback-"):
+            continue
+        if not app:
+            app = str(props.get("application.process.binary") or "").strip() or "Aplikacja"
+        streams.append(AppStream(index=index, app=app, title=title, sink=sink))
+    streams.sort(key=lambda stream: (stream.app.casefold(), stream.title.casefold(), stream.index))
+    return tuple(streams)
+
+
+def move_app_stream(index: int, sink: str) -> None:
+    """Przenieś dźwięk jednej aplikacji na wskazane wyjście."""
+    proc = _run(["pactl", "move-sink-input", str(int(index)), sink], timeout=5.0)
+    if proc.returncode != 0:
+        raise BackendError(proc.stderr.strip() or f"nie można przenieść aplikacji na {sink}")
 
 
 def _reap(proc: subprocess.Popen[Any]) -> None:

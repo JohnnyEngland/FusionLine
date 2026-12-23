@@ -89,6 +89,12 @@ class BindyMixWindow(Adw.ApplicationWindow):
         self._sound_titles: dict[str, str] = {}
         self._playing_file: str | None = None
         self._sound_stack: Gtk.Stack
+        self._apps_group: Adw.PreferencesGroup
+        self._apps_placeholder: Adw.ActionRow
+        self._app_rows: dict[int, Adw.SwitchRow] = {}
+        self._app_signatures: dict[int, tuple[str, str, str]] = {}
+        self._app_original_sink: dict[int, str] = {}
+        self._apps_inflight = False
 
         self.set_default_size(1020, 760)
         self.set_size_request(680, 520)
@@ -166,7 +172,7 @@ class BindyMixWindow(Adw.ApplicationWindow):
         self.apps_switch_row.set_title("Dźwięk aplikacji")
         self.apps_switch_row.set_icon_name("audio-speakers-symbolic")
         self.apps_switch_row.set_subtitle(
-            "Muzyka, przeglądarka, gry — wszystko, co słyszysz w słuchawkach, trafia też do rozmówców."
+            "Udostępniaj wybrane programy z listy poniżej, a nie cały system."
         )
         self.apps_switch_row.set_active(bool(self.config.get("apps_audio", False)))
         self.apps_switch_row.connect("notify::active", self._on_apps_switch_toggled)
@@ -190,6 +196,19 @@ class BindyMixWindow(Adw.ApplicationWindow):
         self.out_row.connect("notify::selected", self._on_output_selected)
         devices_group.add(self.out_row)
         page.add(devices_group)
+
+        # --- Aplikacje w mikrofonie (wybór per aplikacja) ---
+        self._apps_group = Adw.PreferencesGroup()
+        self._apps_group.set_title("Aplikacje w mikrofonie")
+        self._apps_group.set_description(
+            "Przełącz konkretne programy albo ustaw ich wyjście na „BindyApps” w ustawieniach systemu."
+        )
+        self._apps_group.set_visible(bool(self.config.get("apps_audio", False)))
+        self._apps_placeholder = Adw.ActionRow()
+        self._apps_placeholder.set_title("Brak aktywnych aplikacji")
+        self._apps_placeholder.set_subtitle("Odtwórz coś w przeglądarce lub innym programie — pojawi się tutaj.")
+        self._apps_group.add(self._apps_placeholder)
+        page.add(self._apps_group)
 
         # --- Poziomy ---
         levels_group = Adw.PreferencesGroup()
@@ -481,6 +500,7 @@ class BindyMixWindow(Adw.ApplicationWindow):
             self.apps_switch_row.set_sensitive(True)
             self.mic_row.set_sensitive(True)
             self.out_row.set_sensitive(True)
+            self._set_app_rows_sensitive(True)
             self._update_audio_ui()
 
         if state.active and not previous.active and not self._busy_audio:
@@ -549,7 +569,7 @@ class BindyMixWindow(Adw.ApplicationWindow):
             discord = "Nie można sprawdzić urządzeń audio."
         elif state.active:
             if self.config.get("apps_audio"):
-                subtitle = "Włączony — mikrofon, bindy i dźwięki aplikacji są słyszalne dla rozmówców."
+                subtitle = "Włączony — mikrofon, bindy i wybrane aplikacje są słyszalne dla rozmówców."
             else:
                 subtitle = "Włączony — Twój mikrofon i dźwięki z bindów są słyszalne dla rozmówców."
             if state.default_source and state.default_source != backend.SOURCE_MIC:
@@ -583,6 +603,7 @@ class BindyMixWindow(Adw.ApplicationWindow):
         self.apps_switch_row.set_sensitive(False)
         self.mic_row.set_sensitive(False)
         self.out_row.set_sensitive(False)
+        self._set_app_rows_sensitive(False)
         # Pokaż docelowy stan przełącznika, zanim wróci odpowiedź z audio.
         self._syncing = True
         try:
@@ -706,9 +727,127 @@ class BindyMixWindow(Adw.ApplicationWindow):
         if desired == bool(self.config.get("apps_audio", False)):
             return
         self.config["apps_audio"] = desired
+        self._apps_group.set_visible(desired)
+        self._clear_app_rows()
+        self._app_original_sink.clear()
         self._restart_audio_if_active()
         if self._state.active:
-            self._toast("Dźwięk aplikacji włączony" if desired else "Dźwięk aplikacji wyłączony")
+            self._toast("Wybór aplikacji włączony" if desired else "Dźwięk aplikacji wyłączony")
+
+    # ------------------------------------------------- aplikacje w mikrofonie
+
+    def _set_app_rows_sensitive(self, sensitive: bool) -> None:
+        for row in self._app_rows.values():
+            row.set_sensitive(sensitive)
+
+    def _clear_app_rows(self) -> None:
+        for row in self._app_rows.values():
+            self._apps_group.remove(row)
+        self._app_rows.clear()
+        self._app_signatures.clear()
+        self._apps_placeholder.set_visible(True)
+
+    @staticmethod
+    def _app_subtitle(stream: backend.AppStream) -> str:
+        title = " ".join(stream.title.split())
+        if len(title) > 90:
+            title = title[:89].rstrip() + "…"
+        return title or f"Wyjście: {stream.sink}"
+
+    def _refresh_apps_async(self) -> None:
+        if self._closing or self._apps_inflight:
+            return
+        self._apps_inflight = True
+
+        def failed(exc: Exception) -> None:
+            self._apps_inflight = False
+
+        self._run_async(backend.list_app_streams, self._on_app_streams, failed)
+
+    def _on_app_streams(self, streams: tuple[backend.AppStream, ...]) -> None:
+        self._apps_inflight = False
+        if self._closing or not self.config.get("apps_audio") or not self._state.active:
+            self._clear_app_rows()
+            return
+
+        current = {stream.index: stream for stream in streams}
+        for index in list(self._app_rows):
+            if index not in current:
+                self._apps_group.remove(self._app_rows.pop(index))
+                self._app_signatures.pop(index, None)
+                self._app_original_sink.pop(index, None)
+
+        for stream in streams:
+            signature = (stream.app, stream.title, stream.sink)
+            row = self._app_rows.get(stream.index)
+            if row is None:
+                row = Adw.SwitchRow()
+                row.set_icon_name("applications-multimedia-symbolic")
+                row.connect("notify::active", self._on_app_switch_toggled, stream.index)
+                self._app_rows[stream.index] = row
+                self._apps_group.add(row)
+            if signature != self._app_signatures.get(stream.index):
+                self._app_signatures[stream.index] = signature
+                self._syncing = True
+                try:
+                    row.set_title(stream.app)
+                    row.set_subtitle(self._app_subtitle(stream))
+                    row.set_tooltip_text(stream.title or stream.app)
+                    row.set_active(stream.sink == backend.SINK_APPS)
+                    row.set_sensitive(not self._busy_audio)
+                finally:
+                    self._syncing = False
+        self._apps_placeholder.set_visible(not self._app_rows)
+
+    def _on_app_switch_toggled(self, row: Adw.SwitchRow, _pspec: Any, index: int) -> None:
+        if self._syncing or self._busy_audio or self._closing:
+            return
+        desired = row.get_active()
+        if desired:
+            stream = next((item for item in backend.list_app_streams() if item.index == index), None)
+            if stream is None:
+                self._syncing = True
+                row.set_active(False)
+                self._syncing = False
+                return
+            if stream.sink != backend.SINK_APPS:
+                self._app_original_sink[index] = stream.sink
+            target = backend.SINK_APPS
+            app_name = stream.app
+        else:
+            target = self._app_original_sink.pop(index, "")
+            if not target or target == backend.SINK_APPS:
+                state = backend.query_system()
+                target = str(self.config.get("output_sink") or "")
+                if not target and state.outputs:
+                    target = state.outputs[0].name
+            app_name = row.get_title()
+
+        if not target:
+            self._syncing = True
+            row.set_active(not desired)
+            self._syncing = False
+            self._show_error("Nie można przenieść aplikacji", "Brak dostępnego wyjścia audio.")
+            return
+
+        def work() -> None:
+            backend.move_app_stream(index, target)
+
+        def done(_: Any) -> None:
+            self._toast(
+                f"„{app_name}” trafia teraz do mikrofonu"
+                if desired
+                else f"Przywrócono wyjście „{app_name}”"
+            )
+            GLib.timeout_add(400, lambda: (self._refresh_apps_async(), False)[1])
+
+        def failed(exc: Exception) -> None:
+            self._syncing = True
+            row.set_active(not desired)
+            self._syncing = False
+            self._show_error("Nie można przenieść aplikacji", str(exc))
+
+        self._run_async(work, done, failed)
 
     def _on_mic_selected(self, row: Adw.ComboRow, _pspec: Any) -> None:
         if self._syncing:
@@ -1097,12 +1236,16 @@ class BindyMixWindow(Adw.ApplicationWindow):
         self._update_folder_row()
         self._update_autostart_row()
         self._refresh_audio_async(force=True)
+        if self.config.get("apps_audio"):
+            self._refresh_apps_async()
         self._toast("Odświeżono")
 
     # -------------------------------------------------------------- pętle tła
 
     def _poll_audio(self) -> bool:
         self._refresh_audio_async()
+        if self.config.get("apps_audio") and self._state.active and not self._busy_audio:
+            self._refresh_apps_async()
         return True
 
     def _refresh_audio_async(self, *, force: bool = False) -> None:

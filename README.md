@@ -5,9 +5,9 @@
 BindyMix jednym przełącznikiem udostępnia w Discordzie (lub gdziekolwiek indziej) Twój
 mikrofon razem z dźwiękami z soundboardu. Klikasz kafelek z dźwiękiem — słyszą go
 rozmówcy i Ty. Ponowne kliknięcie tego samego kafelka zatrzymuje dźwięk, a kliknięcie
-innego przełącza dźwięk (gra zawsze tylko jeden). Opcjonalnym przełącznikiem możesz
-dodać do miksu **dźwięk innych aplikacji** (muzykę, przeglądarkę, grę) — wtedy
-rozmówcy słyszą wszystko, co słyszysz Ty w słuchawkach.
+innego przełącza dźwięk (gra zawsze tylko jeden). Opcjonalnie możesz też udostępnić
+rozmówcom **dźwięk wybranych aplikacji** (np. muzykę albo przeglądarkę) — dokładnie
+tych, które sam wskażesz, a nie cały system.
 
 Program jest natywny dla Linuxa, działa lokalnie (bez konta i chmury) i instaluje się
 w katalogu użytkownika — nie wymaga roota ani Flatpaka.
@@ -23,12 +23,11 @@ w katalogu użytkownika — nie wymaga roota ani Flatpaka.
   plików MP3/OGG/WAV/FLAC/OPUS/M4A/AAC, odtwarzanie z lokalnym odsłuchem.
 - **Przełączanie jednym kliknięciem** — ten sam dźwięk ponownie kliknięty zatrzymuje
   odtwarzanie, inny dźwięk zastępuje poprzedni.
-- **Mikser** — wybór mikrofonu i wyjścia do lokalnego odsłuchu (lub tryb automatyczny),
-  dwa suwaki głośności: bindów i całego miksu dla rozmówców, oraz przełącznik
-  **Dźwięk aplikacji** udostępniający rozmówcom dźwięk z innych programów.
-- **Dźwięk aplikacji** — po włączeniu monitor wyjścia odsłuchu trafia do `BindyMix`,
-  więc muzyka, film na YouTube czy gra idą do Discorda obok Twojego mikrofonu
-  i bindów, bez podwajania dźwięków z soundboardu.
+- **Mikser** — wybór mikrofonu i wyjścia do lokalnego odsłuchu (lub tryb automatyczny)
+  oraz dwa suwaki głośności: bindów i całego miksu dla rozmówców.
+- **Wybrane aplikacje w mikrofonie** — osobne wirtualne wyjście `BindyApps` i lista
+  działających programów z przełącznikami: do Discorda trafia tylko to, co wybierzesz
+  (np. muzyka z jednej karty przeglądarki), bez reszty dźwięków systemu.
 - **Autostart** — wirtualny mikrofon może włączać się sam po zalogowaniu.
 - **Sterowanie z OpenDeck / Stream Deck** — akcja **Run Command** wywołuje
   `bindymix --play "nazwa"`.
@@ -40,24 +39,23 @@ w katalogu użytkownika — nie wymaga roota ani Flatpaka.
 ## Jak to działa
 
 ```
-                          ┌────────────────► pętla do słuchawek (słyszysz Ty)
-                          │                          │
-Twoje bindy / OpenDeck    │                          │ monitor wyjścia
-        │                 │                          │ (dźwięk aplikacji,
-        ▼                 │                          │  gdy przełącznik ON)
-  mpv ──► sink "Bindy" ────┘                          ▼
-              │                              ┌───────────────┐       Discord
-              └──► pętla ───────────────────► │  "BindyMix"   ├──► "BindyMic" ──► (Default)
-                   (gdy dźwięk aplikacji OFF) │               │
-Twój prawdziwy mikrofon ──► pętla ───────────► └───────────────┘
+Twoje bindy / OpenDeck                Wybrane aplikacje (przełączone w GUI)
+        │                                        │
+        ▼                                        ▼
+  mpv ──► sink "Bindy"                    sink "BindyApps"
+        │            │                          │            │
+        │            └──► pętla do słuchawek ◄──┘            │  (słyszysz Ty)
+        │                                                    │
+        └──► pętla ──► ┌───────────────┐  ◄──── pętla ───────┘
+Twój mikrofon ─► pętla │  "BindyMix"   ├──► "BindyMic" ──► Discord (Default)
+                       └───────────────┘
 ```
 
-- `bindy-audio.sh` tworzy wirtualne urządzenia: wyjście `Bindy`, miks `BindyMix`
-  i źródło `BindyMic`, a przy wyłączeniu usuwa je i przywraca poprzednie domyślne
-  wejście systemowe.
-- Gdy **Dźwięk aplikacji** jest włączony, do `BindyMix` idzie monitor wybranego
-  wyjścia odsłuchu (słuchawek/głośników), a bezpośrednia pętla z `Bindy` jest
-  wyłączona — dzięki temu bindy nie nakładają się na siebie dwukrotnie.
+- `bindy-audio.sh` tworzy wirtualne urządzenia: wyjście `Bindy` (bindy), opcjonalne
+  wyjście `BindyApps` (wybrane aplikacje), miks `BindyMix` i źródło `BindyMic`,
+  a przy wyłączeniu usuwa je i przywraca poprzednie domyślne wejście systemowe.
+- Wybrana aplikacja gra jednocześnie na `BindyApps` (stamtąd do `BindyMix` i do
+  słuchawek), więc słyszysz ją normalnie, a rozmówcy dostają ją w mikrofonie.
 - `bindy-play` odtwarza dźwięk na `Bindy` przez `mpv` (albo `pw-play`/`paplay`).
   Stan odtwarzania jest wspólny dla GUI i wywołań z OpenDeck, więc przycisk na
   Stream Decku i kafelek w oknie zatrzymują ten sam dźwięk.
@@ -117,22 +115,30 @@ jest już w `PATH`.
 Jeśli Discord był już uruchomiony, rozłącz i połącz rozmowę głosową albo uruchom
 Discorda ponownie, żeby wybrał nowe urządzenie.
 
-## Dźwięk innych aplikacji (muzyka, przeglądarka, gry)
+## Wybrane aplikacje w mikrofonie (muzyka, przeglądarka, gry)
 
-W zakładce **Mikser** włącz **Dźwięk aplikacji**. Od teraz monitor wybranego
-wyjścia odsłuchu (słuchawek/głośników) trafia do `BindyMix`, więc rozmówcy
-słyszą wszystko, co odtwarzasz na komputerze, obok Twojego mikrofonu i bindów.
-Wyłącz ten przełącznik, gdy chcesz udostępniać rozmówcom tylko siebie i bindy.
+W zakładce **Mikser** włącz **Dźwięk aplikacji**. Pojawi się sekcja
+**Aplikacje w mikrofonie** z listą programów, które właśnie odtwarzają dźwięk
+(np. Firefox, Spotify, gra). Przełącz tylko te, które mają być słyszalne
+w Discordzie — pozostałe aplikacje grają dalej normalnie w słuchawkach,
+ale nie trafiają do rozmówców.
+
+Możesz też zrobić to od strony systemu: w mikserze KDE/GNOME albo w `pavucontrol`
+ustaw wyjście wybranej aplikacji na **„BindyApps”**. Przekierowanie działa tak samo,
+a w BindyMix ta aplikacja pojawi się jako włączona.
+
+Główny przełącznik **Dźwięk aplikacji** działa jak wyłącznik master: po jego
+wyłączeniu wszystkie przekierowane programy wracają na swoje zwykłe wyjście,
+a wyjście `BindyApps` znika.
 
 Warto wiedzieć:
 
-- bindy nie są podwajane — w tym trybie trafiają do miksu razem z odsłuchem,
-  a nie osobną drugą pętlą;
-- poziom dźwięku aplikacji u rozmówców zależy od głośności wyjścia w systemie
-  (oraz suwaka **Głośność mikrofonu** w BindyMix), więc ściszenie słuchawek
-  ściszy też to, co słyszy Discord;
-- po zmianie słuchawek lub wyjścia w systemie uruchom `bindymix --apply-audio`,
-  żeby przełączyć przechwytywanie na nowe urządzenie;
+- głośność przekierowanej aplikacji u rozmówców regulujesz suwakiem
+  **Głośność mikrofonu** w BindyMix albo głośnością tej aplikacji w systemie;
+  odsłuch w słuchawkach nadal działa normalnie;
+- jeśli aplikacja zostanie zamknięta i uruchomiona ponownie, jej strumień dostanie
+  nowy numer i trzeba będzie ją przełączyć jeszcze raz (albo ustawić `BindyApps`
+  jako jej wyjście w systemie, co zapamięta się na przyszłość);
 - Twój prawdziwy mikrofon nie wraca do słuchawek, więc nie powstaje pętla
   sprzężenia — mimo to w Discordzie warto wyłączyć Krisp, eliminację echa
   i AGC, żeby nie wycinał cichszych dźwięków ani muzyki.
@@ -187,7 +193,7 @@ Plik: `~/.config/bindymix/config.json`
 | `bind_volume` | głośność bindów, 0–150% |
 | `mic_volume` | głośność całego miksu dla rozmówców, 0–150% |
 | `audio_enabled` | czy przy otwarciu okna automatycznie włączyć mikrofon |
-| `apps_audio` | czy przesyłać do mikrofonu dźwięk innych aplikacji (monitor odsłuchu) |
+| `apps_audio` | czy udostępniać wyjście `BindyApps` dla wybranych aplikacji |
 
 Większość ustawień zmienisz w samym oknie aplikacji. Plik jest zwykłym JSON-em,
 więc możesz go też edytować ręcznie (po zamknięciu okna), a potem uruchomić
@@ -203,10 +209,11 @@ mikrofonu i sprząta je po wyłączeniu:
 
 - `module-null-sink` → `Bindy`,
 - `module-null-sink` → `BindyMix`,
+- opcjonalnie `module-null-sink` → `BindyApps` (gdy **Dźwięk aplikacji** jest włączony),
 - `module-remap-source` → `BindyMic`,
-- `module-loopback` → mikrofon do `BindyMix`, `Bindy` do wybranego wyjścia
-  (odsłuch) oraz — zależnie od przełącznika **Dźwięk aplikacji** — `Bindy` do
-  `BindyMix` albo monitor wyjścia odsłuchu do `BindyMix`.
+- `module-loopback` → mikrofon do `BindyMix`, `Bindy` do `BindyMix` i do wybranego
+  wyjścia (odsłuch) oraz, przy włączonych aplikacjach, `BindyApps` do `BindyMix`
+  i do wybranego wyjścia.
 
 Gdy wyłączysz wirtualny mikrofon (albo odinstalujesz program), moduły są usuwane,
 a domyślne wejście systemowe wraca do mikrofonu, który był ustawiony wcześniej.
