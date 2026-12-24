@@ -87,7 +87,7 @@ Instalator sam sprawdza powyższe zależności i podpowiada brakujące pakiety.
 ```bash
 git clone https://github.com/JohnnyEngland/FusionLine.git
 cd FusionLine
-# albo rozpakuj paczkę: tar -xzf fusionline-0.1.0.tar.gz && cd FusionLine
+# albo rozpakuj paczkę: tar -xzf fusionline-0.1.1.tar.gz && cd FusionLine
 ./install.sh
 ```
 
