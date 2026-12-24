@@ -29,7 +29,13 @@ APP_CSS = """
 .sound-card .sound-label {
     font-weight: 600;
 }
-.sound-card .sound-folder {
+.sound-section-header {
+    margin-top: 4px;
+}
+.sound-section-title {
+    font-weight: 700;
+}
+.sound-section-path {
     font-size: small;
 }
 .now-playing {

@@ -368,6 +368,33 @@ class SoundSourcesTests(unittest.TestCase):
             self.assertEqual(cfg["sounds_dirs"], [])
             self.assertEqual(sorted(p.name for p in nested.iterdir()), ["utwor.mp3"])
 
+    def test_group_sounds_by_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            primary = root / "Bindy"
+            b1 = primary / "Bindy1"
+            b2 = primary / "Bindy2"
+            extra = root / "Inne"
+            for folder in (primary, b1, b2, extra):
+                folder.mkdir(parents=True)
+            (primary / "root.mp3").write_bytes(b"x")
+            (b1 / "jeden.mp3").write_bytes(b"x")
+            (b1 / "dwa.mp3").write_bytes(b"x")
+            (b2 / "trzy.mp3").write_bytes(b"x")
+            (extra / "cztery.mp3").write_bytes(b"x")
+            cfg = {"sounds_dir": str(primary), "sounds_dirs": [str(extra)]}
+            groups = self.window._group_sounds_by_folder(cfg)
+            self.assertEqual(
+                [(label, sorted(p.name for p in items)) for label, _, items in groups],
+                [
+                    ("Bindy", ["root.mp3"]),
+                    ("Bindy1", ["dwa.mp3", "jeden.mp3"]),
+                    ("Bindy2", ["trzy.mp3"]),
+                    ("Inne", ["cztery.mp3"]),
+                ],
+            )
+            self.assertEqual(groups[1][1], str(b1.resolve()))
+
     def test_device_choices_marks_duplicates_and_missing_selection(self) -> None:
         devices = (
             backend.Device("alsa_input.a", "USB Audio"),

@@ -52,6 +52,18 @@ def _register_sound_folders(
     return new_dirs, audio_files, skipped
 
 
+def _group_sounds_by_folder(cfg: dict[str, Any]) -> list[tuple[str, str, list[Path]]]:
+    """Grupuje dźwięki według folderu na dysku: (podpis, ścieżka, pliki)."""
+    grouped: dict[str, list[Path]] = {}
+    for file_path in config.list_library_sounds(cfg):
+        grouped.setdefault(str(file_path.resolve().parent), []).append(file_path)
+    sections = [
+        (config.sound_folder_label(files[0], cfg) or Path(folder_path).name, folder_path, files)
+        for folder_path, files in grouped.items()
+    ]
+    return sorted(sections, key=lambda item: (config._natural_key(item[0]), config._natural_key(item[1])))
+
+
 class FusionLineWindow(Adw.ApplicationWindow):
     def __init__(self, app: Adw.Application) -> None:
         super().__init__(application=app, title=config.APP_NAME)
@@ -72,6 +84,7 @@ class FusionLineWindow(Adw.ApplicationWindow):
         self._audio_timer_id = 0
         self._sound_buttons: dict[str, Gtk.Button] = {}
         self._sound_titles: dict[str, str] = {}
+        self._sound_sections: list[dict[str, Any]] = []
         self._playing_file: str | None = None
         self._sound_stack: Gtk.Stack
         self._apps_group: Adw.PreferencesGroup
@@ -337,17 +350,11 @@ class FusionLineWindow(Adw.ApplicationWindow):
         grid_clamp.set_margin_end(18)
         grid_clamp.set_margin_bottom(18)
 
-        self.sound_flow = Gtk.FlowBox()
-        self.sound_flow.set_selection_mode(Gtk.SelectionMode.NONE)
-        self.sound_flow.set_homogeneous(True)
-        self.sound_flow.set_min_children_per_line(2)
-        self.sound_flow.set_max_children_per_line(5)
-        self.sound_flow.set_row_spacing(12)
-        self.sound_flow.set_column_spacing(12)
-        self.sound_flow.set_valign(Gtk.Align.START)
-        self.sound_flow.set_halign(Gtk.Align.FILL)
-        self.sound_flow.set_margin_top(6)
-        grid_clamp.set_child(self.sound_flow)
+        self.sound_sections = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        self.sound_sections.set_valign(Gtk.Align.START)
+        self.sound_sections.set_halign(Gtk.Align.FILL)
+        self.sound_sections.set_margin_top(6)
+        grid_clamp.set_child(self.sound_sections)
         scroller.set_child(grid_clamp)
         self._sound_stack.add_named(scroller, "grid")
 
@@ -933,61 +940,114 @@ class FusionLineWindow(Adw.ApplicationWindow):
             directory.mkdir(parents=True, exist_ok=True)
         except OSError:
             pass
-        files = config.list_library_sounds(self.config)
 
         while True:
-            child = self.sound_flow.get_first_child()
+            child = self.sound_sections.get_first_child()
             if child is None:
                 break
-            self.sound_flow.remove(child)
+            self.sound_sections.remove(child)
 
         self._sound_buttons = {}
         self._sound_titles = {}
+        self._sound_sections = []
 
-        for file_path in files:
-            key = str(file_path.resolve())
-            title = config.display_sound_name(file_path.stem)
-            folder = config.sound_folder_label(file_path, self.config)
-            button = Gtk.Button()
-            button.add_css_class("sound-card")
-            button.set_tooltip_text(
-                f"{title}\n{folder}/{file_path.name}" if folder else f"{title}\n{file_path.name}"
+        for folder, folder_path, group_files in _group_sounds_by_folder(self.config):
+            section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            header = self._sound_section_header(folder, folder_path, len(group_files))
+
+            flow = Gtk.FlowBox()
+            flow.set_selection_mode(Gtk.SelectionMode.NONE)
+            flow.set_homogeneous(True)
+            flow.set_min_children_per_line(2)
+            flow.set_max_children_per_line(5)
+            flow.set_row_spacing(12)
+            flow.set_column_spacing(12)
+            flow.set_valign(Gtk.Align.START)
+            flow.set_halign(Gtk.Align.FILL)
+
+            keys: list[str] = []
+            for file_path in group_files:
+                key = str(file_path.resolve())
+                title = config.display_sound_name(file_path.stem)
+                button = Gtk.Button()
+                button.add_css_class("sound-card")
+                button.set_tooltip_text(
+                    f"{title}\n{folder}/{file_path.name}" if folder else f"{title}\n{file_path.name}"
+                )
+                button.set_hexpand(True)
+
+                content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+                content.set_halign(Gtk.Align.CENTER)
+                content.set_valign(Gtk.Align.CENTER)
+                icon = Gtk.Image.new_from_icon_name("audio-x-generic")
+                icon.set_pixel_size(36)
+                icon.add_css_class("sound-icon")
+                label = Gtk.Label(label=title)
+                label.add_css_class("sound-label")
+                label.set_wrap(True)
+                label.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+                label.set_justify(Gtk.Justification.CENTER)
+                label.set_max_width_chars(18)
+                label.set_lines(2)
+                label.set_ellipsize(Pango.EllipsizeMode.END)
+                content.append(icon)
+                content.append(label)
+                button.set_child(content)
+                button.connect("clicked", self._on_sound_clicked, key)
+
+                flow.append(button)
+                keys.append(key)
+                self._sound_buttons[key] = button
+                self._sound_titles[key] = title
+
+            section.append(header["widget"])
+            section.append(flow)
+            self.sound_sections.append(section)
+            self._sound_sections.append(
+                {
+                    "widget": section,
+                    "header": header["widget"],
+                    "count": header["count"],
+                    "folder": folder,
+                    "flow": flow,
+                    "keys": keys,
+                }
             )
-            button.set_hexpand(True)
-
-            content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-            content.set_halign(Gtk.Align.CENTER)
-            content.set_valign(Gtk.Align.CENTER)
-            icon = Gtk.Image.new_from_icon_name("audio-x-generic")
-            icon.set_pixel_size(36)
-            icon.add_css_class("sound-icon")
-            label = Gtk.Label(label=title)
-            label.add_css_class("sound-label")
-            label.set_wrap(True)
-            label.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
-            label.set_justify(Gtk.Justification.CENTER)
-            label.set_max_width_chars(18)
-            label.set_lines(2)
-            label.set_ellipsize(Pango.EllipsizeMode.END)
-            content.append(icon)
-            content.append(label)
-            if folder:
-                folder_label = Gtk.Label(label=folder)
-                folder_label.add_css_class("sound-folder")
-                folder_label.add_css_class("dim-label")
-                folder_label.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
-                folder_label.set_max_width_chars(22)
-                folder_label.set_tooltip_text(folder)
-                content.append(folder_label)
-            button.set_child(content)
-            button.connect("clicked", self._on_sound_clicked, key)
-
-            self.sound_flow.append(button)
-            self._sound_buttons[key] = button
-            self._sound_titles[key] = title
 
         self._update_sound_stack()
         self._refresh_playback()
+
+    def _sound_section_header(self, folder: str, folder_path: str, count: int) -> dict[str, Gtk.Widget]:
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        header.add_css_class("sound-section-header")
+
+        icon = Gtk.Image.new_from_icon_name("folder-symbolic")
+        icon.add_css_class("dim-label")
+        icon.set_valign(Gtk.Align.START)
+        icon.set_margin_top(3)
+
+        titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        titles.set_hexpand(True)
+        title = Gtk.Label(label=folder, xalign=0)
+        title.add_css_class("sound-section-title")
+        title.set_ellipsize(Pango.EllipsizeMode.END)
+        title.set_tooltip_text(folder)
+        path = Gtk.Label(label=folder_path, xalign=0)
+        path.add_css_class("sound-section-path")
+        path.add_css_class("dim-label")
+        path.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        path.set_tooltip_text(folder_path)
+        titles.append(title)
+        titles.append(path)
+
+        count_label = Gtk.Label(label=_count_sounds(count))
+        count_label.add_css_class("dim-label")
+        count_label.set_valign(Gtk.Align.CENTER)
+
+        header.append(icon)
+        header.append(titles)
+        header.append(count_label)
+        return {"widget": header, "count": count_label}
 
     def _update_sound_stack(self) -> None:
         query = self.search_entry.get_text().strip().casefold() if hasattr(self, "search_entry") else ""
@@ -995,12 +1055,21 @@ class FusionLineWindow(Adw.ApplicationWindow):
             self._sound_stack.set_visible_child_name("empty")
             return
         visible = 0
-        for key, button in self._sound_buttons.items():
-            searchable = f"{Path(key).stem} {self._sound_titles.get(key, '')}".casefold()
-            matches = not query or query in searchable
-            button.set_visible(matches)
-            if matches:
-                visible += 1
+        for section in self._sound_sections:
+            section_visible = 0
+            for key in section["keys"]:
+                searchable = (
+                    f"{Path(key).stem} {self._sound_titles.get(key, '')} {section['folder']}"
+                ).casefold()
+                matches = not query or query in searchable
+                self._sound_buttons[key].set_visible(matches)
+                if matches:
+                    section_visible += 1
+            section["widget"].set_visible(section_visible > 0)
+            section["count"].set_label(
+                _count_sounds(section_visible) if query else _count_sounds(len(section["keys"]))
+            )
+            visible += section_visible
         if visible == 0:
             self._sound_stack.set_visible_child_name("no-results")
         else:

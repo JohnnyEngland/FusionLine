@@ -10,7 +10,7 @@ from typing import Any
 
 APP_ID = "io.github.JohnnyEngland.FusionLine"
 APP_NAME = "FusionLine"
-APP_VERSION = "0.1.1"
+APP_VERSION = "0.1.2"
 APP_COMMENT = "Prosty mikrofon wirtualny i soundboard oparty na PipeWire."
 
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent

@@ -19,8 +19,9 @@ w katalogu użytkownika — nie wymaga roota ani Flatpaka.
 - **Wirtualny mikrofon `BindyMic`** — miks Twojego mikrofonu i dźwięków z bindów.
   Jest ustawiany jako domyślne wejście systemowe, więc Discord z wejściem `Default`
   od razu go słyszy.
-- **Soundboard z folderami** — jedna siatka kafelków z podpisem folderu, wyszukiwanie
-  i dodawanie plików MP3/OGG/WAV/FLAC/OPUS/M4A/AAC. Pliki **nie są kopiowane**:
+- **Soundboard z folderami** — kafelki podzielone na sekcje z nagłówkiem folderu
+  (nazwa, ścieżka na dysku i liczba dźwięków), wyszukiwanie także po nazwie folderu,
+  dodawanie plików MP3/OGG/WAV/FLAC/OPUS/M4A/AAC. Pliki **nie są kopiowane**:
   możesz wrzucić dowolny folder z dysku jako źródło i usuwać go z biblioteki
   bez ruszania plików. Podfoldery są skanowane automatycznie.
 - **Przełączanie jednym kliknięciem** — ten sam dźwięk ponownie kliknięty zatrzymuje
@@ -87,7 +88,7 @@ Instalator sam sprawdza powyższe zależności i podpowiada brakujące pakiety.
 ```bash
 git clone https://github.com/JohnnyEngland/FusionLine.git
 cd FusionLine
-# albo rozpakuj paczkę: tar -xzf fusionline-0.1.1.tar.gz && cd FusionLine
+# albo rozpakuj paczkę: tar -xzf fusionline-0.1.2.tar.gz && cd FusionLine
 ./install.sh
 ```
 
