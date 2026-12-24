@@ -1,7 +1,6 @@
 """Okno główne FusionLine (GTK 4 + libadwaita)."""
 from __future__ import annotations
 
-import shutil
 import threading
 from collections import Counter
 from pathlib import Path
@@ -26,45 +25,31 @@ def _count_sounds(count: int) -> str:
     return f"{count} dźwięków"
 
 
-def _unique_destination(directory: Path, filename: str) -> Path:
-    candidate = directory / filename
-    if not candidate.exists():
-        return candidate
-    stem = Path(filename).stem
-    suffix = Path(filename).suffix
-    index = 2
-    while True:
-        candidate = directory / f"{stem}-{index}{suffix}"
-        if not candidate.exists():
-            return candidate
-        index += 1
-
-
-def _copy_sound_files(sources: list[Path], target_dir: Path) -> tuple[int, int, list[str]]:
-    added = 0
-    skipped = 0
-    errors: list[str] = []
+def _register_sound_folders(
+    cfg: dict[str, Any], sources: list[Path]
+) -> tuple[list[Path], int, int]:
+    """Dopisuje foldery wybranych plików do biblioteki — bez kopiowania plików."""
     allowed = set(config.AUDIO_SUFFIXES)
-    try:
-        target_dir.mkdir(parents=True, exist_ok=True)
-        resolved_target = target_dir.resolve()
-    except OSError as exc:
-        return 0, 0, [str(exc)]
+    primary = Path(cfg["sounds_dir"]).resolve()
+    existing = {Path(item).resolve() for item in cfg.get("sounds_dirs", [])}
+    new_dirs: list[Path] = []
+    audio_files = 0
+    skipped = 0
     for source in sources:
-        try:
-            if not source.is_file() or source.suffix.lower() not in allowed:
-                skipped += 1
-                continue
-            # Plik już jest w bibliotece – nie twórz dokładnej kopii obok.
-            if source.resolve().parent == resolved_target:
-                skipped += 1
-                continue
-            destination = _unique_destination(target_dir, source.name)
-            shutil.copy2(source, destination)
-            added += 1
-        except OSError as exc:
-            errors.append(f"{source.name}: {exc}")
-    return added, skipped, errors
+        if not source.is_file() or source.suffix.lower() not in allowed:
+            skipped += 1
+            continue
+        audio_files += 1
+        parent = source.parent.resolve()
+        # Podfoldery głównego folderu i tak są skanowane automatycznie.
+        if parent == primary or primary in parent.parents:
+            continue
+        if parent not in existing:
+            existing.add(parent)
+            new_dirs.append(parent)
+    if new_dirs:
+        config.add_sound_sources(cfg, [str(item) for item in new_dirs])
+    return new_dirs, audio_files, skipped
 
 
 class FusionLineWindow(Adw.ApplicationWindow):
@@ -104,6 +89,7 @@ class FusionLineWindow(Adw.ApplicationWindow):
         self._apply_state(backend.query_system(), initial=True)
         self._load_sounds()
         self._update_folder_row()
+        self._update_sources_group()
         self._update_autostart_row()
 
         self.connect("close-request", self._on_close_request)
@@ -311,9 +297,14 @@ class FusionLineWindow(Adw.ApplicationWindow):
 
         add_button = self._icon_button("list-add-symbolic", "Dodaj dźwięki")
         add_button.add_css_class("suggested-action")
-        add_button.set_tooltip_text("Dodaj pliki audio do biblioteki (Ctrl+O)")
+        add_button.set_tooltip_text("Wskaż pliki audio w ich folderach — bez kopiowania (Ctrl+O)")
         add_button.connect("clicked", lambda *_: self._choose_files())
         top_row.append(add_button)
+
+        add_folder_button = Gtk.Button.new_from_icon_name("folder-add-symbolic")
+        add_folder_button.set_tooltip_text("Dodaj cały folder z bindami jako źródło (bez kopiowania)")
+        add_folder_button.connect("clicked", lambda *_: self._choose_sound_source_folder())
+        top_row.append(add_folder_button)
 
         open_button = Gtk.Button.new_from_icon_name("folder-open-symbolic")
         open_button.set_tooltip_text("Otwórz folder z dźwiękami")
@@ -364,7 +355,7 @@ class FusionLineWindow(Adw.ApplicationWindow):
         empty_page.set_icon_name("folder-music-symbolic")
         empty_page.set_title("Brak dźwięków")
         empty_page.set_description(
-            "Dodaj pliki MP3, OGG, WAV lub FLAC, a pojawią się tutaj jako kafelki gotowe do kliknięcia."
+            "Dodaj pliki MP3, OGG, WAV lub FLAC albo cały folder z bindami — pliki zostają w swoich folderach."
         )
         empty_button = Gtk.Button(label="Dodaj dźwięki")
         empty_button.add_css_class("pill")
@@ -402,14 +393,17 @@ class FusionLineWindow(Adw.ApplicationWindow):
 
         library_group = Adw.PreferencesGroup()
         library_group.set_title("Biblioteka dźwięków")
-        library_group.set_description("Pliki audio z tego folderu są pokazywane jako kafelki soundboardu.")
+        library_group.set_description(
+            "Kafelki tworzą pliki z tego folderu, jego podfolderów oraz dodatkowych folderów "
+            "— bez kopiowania i bez zmiany nazw."
+        )
 
         self.folder_row = Adw.ActionRow()
-        self.folder_row.set_title("Folder z dźwiękami")
+        self.folder_row.set_title("Główny folder z dźwiękami")
         self.folder_row.set_icon_name("folder-music-symbolic")
         change_button = Gtk.Button.new_with_label("Zmień…")
         change_button.set_valign(Gtk.Align.CENTER)
-        change_button.set_tooltip_text("Wybierz inny folder z biblioteką dźwięków")
+        change_button.set_tooltip_text("Wybierz inny główny folder z biblioteką dźwięków")
         change_button.connect("clicked", lambda *_: self._choose_sounds_folder())
         self.folder_row.add_suffix(change_button)
         library_group.add(self.folder_row)
@@ -430,6 +424,22 @@ class FusionLineWindow(Adw.ApplicationWindow):
         add_row.connect("activated", lambda *_: self._choose_files())
         library_group.add(add_row)
         page.add(library_group)
+
+        sources_group = Adw.PreferencesGroup()
+        sources_group.set_title("Dodatkowe foldery z bindami")
+        sources_group.set_description(
+            "Dodaj dowolny folder z dysku — jego dźwięki pojawią się w Soundboardzie bez kopiowania."
+        )
+        add_source_row = Adw.ActionRow()
+        add_source_row.set_title("Dodaj folder jako źródło…")
+        add_source_row.set_icon_name("folder-add-symbolic")
+        add_source_row.set_activatable(True)
+        add_source_row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+        add_source_row.connect("activated", lambda *_: self._choose_sound_source_folder())
+        sources_group.add(add_source_row)
+        self.sources_list_rows: list[Gtk.Widget] = []
+        self.sources_group = sources_group
+        page.add(sources_group)
 
         info_group = Adw.PreferencesGroup()
         info_group.set_title("Informacje")
@@ -923,7 +933,7 @@ class FusionLineWindow(Adw.ApplicationWindow):
             directory.mkdir(parents=True, exist_ok=True)
         except OSError:
             pass
-        files = config.list_sound_files(directory)
+        files = config.list_library_sounds(self.config)
 
         while True:
             child = self.sound_flow.get_first_child()
@@ -937,12 +947,15 @@ class FusionLineWindow(Adw.ApplicationWindow):
         for file_path in files:
             key = str(file_path.resolve())
             title = config.display_sound_name(file_path.stem)
+            folder = config.sound_folder_label(file_path, self.config)
             button = Gtk.Button()
             button.add_css_class("sound-card")
-            button.set_tooltip_text(f"{title}\n{file_path.name}")
+            button.set_tooltip_text(
+                f"{title}\n{folder}/{file_path.name}" if folder else f"{title}\n{file_path.name}"
+            )
             button.set_hexpand(True)
 
-            content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
             content.set_halign(Gtk.Align.CENTER)
             content.set_valign(Gtk.Align.CENTER)
             icon = Gtk.Image.new_from_icon_name("audio-x-generic")
@@ -958,6 +971,14 @@ class FusionLineWindow(Adw.ApplicationWindow):
             label.set_ellipsize(Pango.EllipsizeMode.END)
             content.append(icon)
             content.append(label)
+            if folder:
+                folder_label = Gtk.Label(label=folder)
+                folder_label.add_css_class("sound-folder")
+                folder_label.add_css_class("dim-label")
+                folder_label.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+                folder_label.set_max_width_chars(22)
+                folder_label.set_tooltip_text(folder)
+                content.append(folder_label)
             button.set_child(content)
             button.connect("clicked", self._on_sound_clicked, key)
 
@@ -1108,7 +1129,7 @@ class FusionLineWindow(Adw.ApplicationWindow):
         if self._closing:
             return
         dialog = Gtk.FileDialog()
-        dialog.set_title("Dodaj dźwięki do biblioteki")
+        dialog.set_title("Wskaż dźwięki w ich folderach (bez kopiowania)")
         dialog.set_modal(True)
         filters, audio_filter = self._file_dialog_audio_filters()
         dialog.set_filters(filters)
@@ -1136,27 +1157,20 @@ class FusionLineWindow(Adw.ApplicationWindow):
         if not sources:
             self._toast("Nie wybrano lokalnych plików audio")
             return
-        target = Path(self.config["sounds_dir"])
-        self._run_async(
-            lambda: _copy_sound_files(sources, target),
-            self._on_files_copied,
-            lambda exc: self._show_error("Nie udało się dodać plików", str(exc)),
-        )
-
-    def _on_files_copied(self, result: tuple[int, int, list[str]]) -> None:
-        added, skipped, errors = result
-        if added:
-            self._load_sounds()
-            self._toast(f"Dodano {_count_sounds(added)}")
-        elif skipped:
-            self._toast("Te pliki są już w bibliotece")
+        new_dirs, audio_files, skipped = _register_sound_folders(self.config, sources)
+        if not audio_files:
+            self._toast("Nie wybrano plików audio")
+            return
+        config.save_config(self.config)
+        self._update_sources_group()
+        self._load_sounds()
+        if new_dirs:
+            message = f"Dodano {_count_sounds(audio_files)} z {len(new_dirs)} nowych folderów bez kopiowania"
         else:
-            self._toast("Nie dodano żadnych plików audio")
-        if errors:
-            extra = "\n".join(errors[:8])
-            if len(errors) > 8:
-                extra += f"\n…i {len(errors) - 8} więcej"
-            self._show_error("Nie udało się dodać niektórych plików", extra)
+            message = f"Dodano {_count_sounds(audio_files)} — pliki zostały w swoich folderach"
+        if skipped:
+            message += f"; pominięto {skipped} innych plików"
+        self._toast(message)
 
     def _choose_sounds_folder(self) -> None:
         if self._closing:
@@ -1183,16 +1197,91 @@ class FusionLineWindow(Adw.ApplicationWindow):
         if new_dir == self.config.get("sounds_dir"):
             return
         self.config["sounds_dir"] = new_dir
+        self.config["sounds_dirs"] = config._normalize_sound_dirs(
+            self.config.get("sounds_dirs"), new_dir
+        )
         config.save_config(self.config)
         self._update_folder_row()
+        self._update_sources_group()
         self._load_sounds()
-        self._toast("Zmieniono folder z dźwiękami")
+        self._toast("Zmieniono główny folder z dźwiękami")
 
     def _update_folder_row(self) -> None:
         path = str(self.config["sounds_dir"])
         self.folder_row.set_subtitle(path)
         self.folder_row.set_subtitle_selectable(True)
         self.folder_row.set_tooltip_text(path)
+
+    def _choose_sound_source_folder(self) -> None:
+        if self._closing:
+            return
+        dialog = Gtk.FileDialog()
+        dialog.set_title("Dodaj folder z bindami jako źródło")
+        dialog.set_modal(True)
+        for candidate in (
+            Path(self.config["sounds_dir"]),
+            *(Path(item) for item in self.config.get("sounds_dirs", [])),
+        ):
+            if candidate.is_dir():
+                dialog.set_initial_folder(Gio.File.new_for_path(str(candidate)))
+                break
+        dialog.select_folder(self, None, self._on_sound_source_folder_chosen)
+
+    def _on_sound_source_folder_chosen(self, dialog: Gtk.FileDialog, result: Gio.AsyncResult) -> None:
+        try:
+            folder = dialog.select_folder_finish(result)
+        except GLib.Error as exc:
+            if not self._is_dialog_dismissed(exc):
+                self._show_error("Nie można wybrać folderu", str(exc))
+            return
+        path = folder.get_path() if folder is not None else None
+        if not path:
+            return
+        self._add_sound_source(path)
+
+    def _add_sound_source(self, path: str) -> None:
+        before = list(self.config.get("sounds_dirs", []))
+        config.add_sound_sources(self.config, [path])
+        if self.config["sounds_dirs"] == before:
+            self._toast("Ten folder jest już w bibliotece")
+            return
+        config.save_config(self.config)
+        self._update_sources_group()
+        self._load_sounds()
+        self._toast("Dodano folder z bindami (bez kopiowania plików)")
+
+    def _update_sources_group(self) -> None:
+        for row in self.sources_list_rows:
+            self.sources_group.remove(row)
+        self.sources_list_rows = []
+        for folder in self.config.get("sounds_dirs", []):
+            count = len(config.list_sound_files(folder))
+            row = Adw.ActionRow()
+            row.set_title(Path(folder).name or folder)
+            row.set_subtitle(folder)
+            row.set_subtitle_selectable(True)
+            row.set_tooltip_text(folder)
+            row.add_prefix(Gtk.Image.new_from_icon_name("folder-symbolic"))
+            suffix_label = Gtk.Label(label=_count_sounds(count))
+            suffix_label.add_css_class("dim-label")
+            row.add_suffix(suffix_label)
+            remove_button = Gtk.Button.new_from_icon_name("user-trash-symbolic")
+            remove_button.set_tooltip_text("Usuń folder z biblioteki (pliki zostają na dysku)")
+            remove_button.add_css_class("flat")
+            remove_button.set_valign(Gtk.Align.CENTER)
+            remove_button.connect("clicked", self._on_remove_sound_source, folder)
+            row.add_suffix(remove_button)
+            self.sources_group.add(row)
+            self.sources_list_rows.append(row)
+
+    def _on_remove_sound_source(self, _button: Gtk.Button, folder: str) -> None:
+        self.config["sounds_dirs"] = [
+            item for item in self.config.get("sounds_dirs", []) if item != folder
+        ]
+        config.save_config(self.config)
+        self._update_sources_group()
+        self._load_sounds()
+        self._toast("Usunięto folder z biblioteki — pliki zostały na dysku")
 
     def _open_folder(self) -> None:
         directory = Path(self.config["sounds_dir"])
@@ -1232,8 +1321,12 @@ class FusionLineWindow(Adw.ApplicationWindow):
         self._toast("Autostart włączony" if enabled else "Autostart wyłączony")
 
     def _refresh_all(self) -> None:
+        self.config["sounds_dirs"] = config._normalize_sound_dirs(
+            self.config.get("sounds_dirs"), str(self.config["sounds_dir"])
+        )
         self._load_sounds()
         self._update_folder_row()
+        self._update_sources_group()
         self._update_autostart_row()
         self._refresh_audio_async(force=True)
         if self.config.get("apps_audio"):

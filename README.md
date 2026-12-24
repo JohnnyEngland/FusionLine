@@ -19,8 +19,10 @@ w katalogu użytkownika — nie wymaga roota ani Flatpaka.
 - **Wirtualny mikrofon `BindyMic`** — miks Twojego mikrofonu i dźwięków z bindów.
   Jest ustawiany jako domyślne wejście systemowe, więc Discord z wejściem `Default`
   od razu go słyszy.
-- **Soundboard** — kafelki z dźwiękami z wybranego folderu, wyszukiwanie, dodawanie
-  plików MP3/OGG/WAV/FLAC/OPUS/M4A/AAC, odtwarzanie z lokalnym odsłuchem.
+- **Soundboard z folderami** — jedna siatka kafelków z podpisem folderu, wyszukiwanie
+  i dodawanie plików MP3/OGG/WAV/FLAC/OPUS/M4A/AAC. Pliki **nie są kopiowane**:
+  możesz wrzucić dowolny folder z dysku jako źródło i usuwać go z biblioteki
+  bez ruszania plików. Podfoldery są skanowane automatycznie.
 - **Przełączanie jednym kliknięciem** — ten sam dźwięk ponownie kliknięty zatrzymuje
   odtwarzanie, inny dźwięk zastępuje poprzedni.
 - **Mikser** — wybór mikrofonu i wyjścia do lokalnego odsłuchu (lub tryb automatyczny)
@@ -103,9 +105,14 @@ jest już w `PATH`.
 
 ### Pierwsze kroki
 
-1. Otwórz zakładkę **Soundboard** i kliknij **Dodaj dźwięki** (albo wrzuć pliki
-   audio do `~/.local/share/bindy/sounds/`). Swoją bibliotekę możesz też ustawić
-   w **Ustawienia → Biblioteka dźwięków**.
+1. Otwórz zakładkę **Soundboard**:
+   - **Dodaj dźwięki** — wskaż pliki audio; FusionLine dopisze ich foldery
+     do biblioteki, bez kopiowania plików;
+   - **Dodaj folder** — dodaj cały folder z dysku jako źródło bindów
+     (również z podfolderami).
+   Główny folder możesz zmienić w **Ustawienia → Biblioteka dźwięków**,
+   a dodatkowe źródła zarządzać w **Ustawienia → Dodatkowe foldery z bindami**.
+   Pliki zostają tam, gdzie są — w katalogu domyślnym nic się nie kopiuje.
 2. W zakładce **Mikser** włącz **Wirtualny mikrofon FusionLine** (przy pierwszym
    uruchomieniu robi to automatycznie).
 3. W Discordzie: **Ustawienia → Głos i wideo → Urządzenie wejściowe: Default**
@@ -155,8 +162,10 @@ W polu **Key down** wpisz:
 ~/.local/bin/fusionline --play "nazwa-dzwieku"
 ```
 
-- `nazwa-dzwieku` to nazwa pliku bez rozszerzenia; dokładną listę wypisze
-  `fusionline --list`.
+- `nazwa-dzwieku` to nazwa pliku bez rozszerzenia (możesz też podać
+  `folder/nazwa-dzwieku`, gdy w różnych folderach są pliki o tej samej nazwie);
+  FusionLine przeszukuje główny folder, jego podfoldery i dodatkowe źródła,
+  bez kopiowania plików. Dokładną listę wypisze `fusionline --list`.
 - Ten sam klawisz ponownie naciśnięty zatrzymuje dźwięk; inny klawisz przełącza.
 - Klawisz **STOP** może wywoływać `~/.local/bin/fusionline --stop`.
 
@@ -190,7 +199,8 @@ Plik: `~/.config/fusionline/config.json`
 
 | Pole | Znaczenie |
 |---|---|
-| `sounds_dir` | folder z biblioteką dźwięków |
+| `sounds_dir` | główny folder z biblioteką dźwięków (skanowany z podfolderami) |
+| `sounds_dirs` | dodatkowe foldery źródłowe z bindami (bez kopiowania plików) |
 | `mic_source` | nazwa źródła mikrofonu; `""` = automatycznie |
 | `output_sink` | nazwa wyjścia do lokalnego odsłuchu; `""` = automatycznie |
 | `bind_volume` | głośność bindów, 0–150% |
@@ -244,9 +254,10 @@ a domyślne wejście systemowe wraca do mikrofonu, który był ustawiony wcześn
 - **Brak urządzeń po restarcie PipeWire** — otwórz FusionLine; aplikacja wykryje brak
   wirtualnego mikrofonu i spróbuje go odtworzyć. Możesz też użyć
   `fusionline --apply-audio`.
-- **Nie ma dźwięków na liście** — sprawdź folder w **Ustawieniach** i czy pliki mają
-  jedno z rozszerzeń: `.mp3`, `.ogg`, `.oga`, `.wav`, `.flac`, `.opus`, `.m4a`,
-  `.aac`. Podkatalogi nie są przeszukiwane.
+- **Nie ma dźwięków na liście** — sprawdź główny folder i dodatkowe źródła
+  w **Ustawieniach** oraz czy pliki mają jedno z rozszerzeń: `.mp3`, `.ogg`,
+  `.oga`, `.wav`, `.flac`, `.opus`, `.m4a`, `.aac`. Podfoldery są przeszukiwane,
+  a ukryte katalogi (zaczynające się od kropki) są pomijane.
 - **Brak okna / błąd GTK** — sprawdź zależności z tabeli powyżej i uruchom
   `fusionline` w terminalu, żeby zobaczyć komunikat błędu.
 

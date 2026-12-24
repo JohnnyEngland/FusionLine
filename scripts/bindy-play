@@ -12,6 +12,12 @@ SOUNDS_DIR="${BINDY_SOUNDS_DIR:-$SELF_DIR/sounds}"
 DEVICE="${BINDY_DEVICE:-Bindy}"
 EXTENSIONS=(ogg oga wav mp3 flac opus m4a aac)
 
+EXTRA_DIRS=()
+if [[ -n "${BINDY_SOUNDS_DIRS:-}" ]]; then
+	mapfile -t EXTRA_DIRS <<< "$BINDY_SOUNDS_DIRS"
+fi
+SOUND_DIRS=("$SOUNDS_DIR" "${EXTRA_DIRS[@]}" "$SELF_DIR")
+
 STATE_DIR="${XDG_RUNTIME_DIR:-/tmp}/bindy-play"
 if [[ -z "${XDG_RUNTIME_DIR:-}" ]]; then
 	STATE_DIR="/tmp/bindy-play-$(id -u)"
@@ -34,16 +40,17 @@ Użycie: bindy-play [opcje] <nazwa|plik>
 Ponowne kliknięcie tego samego dźwięku zatrzymuje odtwarzanie.
 Włączenie innego dźwięku zatrzymuje poprzedni.
 
-Biblioteka dźwięków: $SOUNDS_DIR oraz $SELF_DIR
+Biblioteka dźwięków: $SOUNDS_DIR, dodatkowe foldery z BINDY_SOUNDS_DIRS oraz $SELF_DIR
+                     (również podfoldery; pliki nie są kopiowane)
 Wyjście audio:      $DEVICE
 EOF
 }
 
 list_sounds() {
 	local d
-	for d in "$SOUNDS_DIR" "$SELF_DIR"; do
+	for d in "${SOUND_DIRS[@]}"; do
 		[[ -d "$d" ]] || continue
-		find "$d" -maxdepth 1 -type f \
+		find "$d" -type f \
 			\( -iname '*.ogg' -o -iname '*.oga' -o -iname '*.wav' -o -iname '*.mp3' \
 			-o -iname '*.flac' -o -iname '*.opus' -o -iname '*.m4a' -o -iname '*.aac' \) \
 			-printf '%f\n' 2>/dev/null
@@ -67,22 +74,47 @@ stop_all() {
 }
 
 find_sound() {
-	local query="$1" name d ext f
+	local query="$1" name rel d ext f pattern=()
+	if [[ -f "$query" ]]; then
+		printf '%s\n' "$query"
+		return 0
+	fi
 	name="${query##*/}"
 	name="${name%.*}"
+	[[ -n "$name" ]] || return 1
+	for ext in "${EXTENSIONS[@]}"; do
+		pattern+=(-iname "$name.$ext" -o)
+	done
+	pattern=("${pattern[@]:0:${#pattern[@]}-1}")
 	shopt -s nocaseglob nullglob
-	for d in "$SOUNDS_DIR" "$SELF_DIR"; do
-		[[ -d "$d" ]] || continue
-		for ext in "${EXTENSIONS[@]}"; do
-			for f in "$d/$name".$ext; do
-				if [[ -f "$f" ]]; then
-					printf '%s\n' "$f"
-					shopt -u nocaseglob nullglob
-					return 0
-				fi
+	if [[ "$query" == */* ]]; then
+		# Ścieżka z podfolderem, np. Bindy1/bmw-bong
+		rel="${query%.*}"
+		for d in "${SOUND_DIRS[@]}"; do
+			[[ -d "$d" ]] || continue
+			for ext in "${EXTENSIONS[@]}"; do
+				for f in "$d/$rel".$ext; do
+					if [[ -f "$f" ]]; then
+						printf '%s\n' "$f"
+						shopt -u nocaseglob nullglob
+						return 0
+					fi
+				done
 			done
 		done
-	done
+	else
+		# Sama nazwa: szukaj w całym drzewie biblioteki; płytsze dopasowania pierwsze.
+		for d in "${SOUND_DIRS[@]}"; do
+			[[ -d "$d" ]] || continue
+			while IFS= read -r f; do
+				[[ -n "$f" ]] || continue
+				printf '%s\n' "$d/$f"
+				shopt -u nocaseglob nullglob
+				return 0
+			done < <(find "$d" -type f \( "${pattern[@]}" \) -printf '%P\n' 2>/dev/null \
+				| awk -F/ '{print NF, $0}' | LC_ALL=C sort -k1,1n -k2,2 | cut -d' ' -f2-)
+		done
+	fi
 	shopt -u nocaseglob nullglob
 	return 1
 }
@@ -118,7 +150,7 @@ if [[ -f "$arg" ]]; then
 else
 	file=$(find_sound "$arg" || true)
 	if [[ -z "$file" ]]; then
-		echo "bindy-play: nie znaleziono dźwięku '$arg' w $SOUNDS_DIR ani w $SELF_DIR" >&2
+		echo "bindy-play: nie znaleziono dźwięku '$arg' w folderach biblioteki" >&2
 		available=$(list_sounds || true)
 		if [[ -n "$available" ]]; then
 			echo "Dostępne dźwięki:" >&2

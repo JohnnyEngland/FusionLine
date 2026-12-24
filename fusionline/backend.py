@@ -166,6 +166,7 @@ def _audio_env(config: dict[str, Any]) -> dict[str, str]:
 def play_env(config: dict[str, Any]) -> dict[str, str]:
     env = _audio_env(config)
     env["BINDY_SOUNDS_DIR"] = str(config.get("sounds_dir") or "")
+    env["BINDY_SOUNDS_DIRS"] = "\n".join(str(item) for item in (config.get("sounds_dirs") or []))
     return env
 
 

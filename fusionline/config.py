@@ -27,6 +27,7 @@ AUDIO_SUFFIXES = (".mp3", ".ogg", ".oga", ".wav", ".flac", ".opus", ".m4a", ".aa
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "sounds_dir": "",
+    "sounds_dirs": [],
     "mic_source": "",
     "output_sink": "",
     "bind_volume": 100,
@@ -39,7 +40,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
 def _audio_like(directory: Path) -> bool:
     suffix_set = set(AUDIO_SUFFIXES)
     try:
-        return any(p.is_file() and p.suffix.lower() in suffix_set for p in directory.iterdir())
+        return any(
+            p.is_file() and p.suffix.lower() in suffix_set
+            for p in directory.rglob("*")
+            if not any(part.startswith(".") for part in p.relative_to(directory).parts)
+        )
     except OSError:
         return False
 
@@ -96,6 +101,7 @@ def load_config() -> dict[str, Any]:
     if not isinstance(config.get("sounds_dir"), str) or not config["sounds_dir"]:
         config["sounds_dir"] = detect_sounds_dir()
     config["sounds_dir"] = str(Path(os.path.expandvars(os.path.expanduser(config["sounds_dir"]))))
+    config["sounds_dirs"] = _normalize_sound_dirs(config.get("sounds_dirs"), config["sounds_dir"])
     if not isinstance(config.get("mic_source"), str):
         config["mic_source"] = ""
     if not isinstance(config.get("output_sink"), str):
@@ -196,21 +202,104 @@ def command_exists(name: str) -> bool:
     return shutil.which(name) is not None
 
 
+def _normalize_sound_dirs(value: Any, primary: str) -> list[str]:
+    """Dodatkowe foldery z bindami — bez duplikatów i bez folderu głównego."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    primary_path = Path(primary).resolve()
+    result: list[str] = []
+    seen = {primary_path}
+    for entry in value:
+        if not isinstance(entry, str) or not entry.strip():
+            continue
+        path = Path(os.path.expandvars(os.path.expanduser(entry.strip())))
+        resolved = path.resolve()
+        if resolved in seen:
+            continue
+        seen.add(resolved)
+        result.append(str(path))
+    return result
+
+
+def add_sound_sources(config: dict[str, Any], directories: list[str | Path]) -> list[str]:
+    """Dopisuje foldery jako źródła bindów (bez kopiowania plików)."""
+    candidates = [*config.get("sounds_dirs", []), *(str(item) for item in directories)]
+    config["sounds_dirs"] = _normalize_sound_dirs(candidates, str(config.get("sounds_dir") or ""))
+    return list(config["sounds_dirs"])
+
+
+def library_roots(config: dict[str, Any]) -> list[Path]:
+    """Wszystkie foldery źródłowe biblioteki: główny i dodatkowe."""
+    roots = [Path(config["sounds_dir"]).expanduser()]
+    for extra in config.get("sounds_dirs", []):
+        roots.append(Path(extra).expanduser())
+    return roots
+
+
 def list_sound_files(directory: str | Path) -> list[Path]:
-    """Pliki audio z biblioteki (bez podkatalogów), posortowane po nazwie."""
+    """Pliki audio z folderu i jego podfolderów, posortowane naturalnie po ścieżce."""
     path = Path(directory).expanduser()
     if not path.is_dir():
         return []
     suffix_set = set(AUDIO_SUFFIXES)
+    files: list[Path] = []
     try:
-        files = [
-            entry
-            for entry in path.iterdir()
-            if entry.is_file() and not entry.name.startswith(".") and entry.suffix.lower() in suffix_set
-        ]
+        for entry in path.rglob("*"):
+            try:
+                relative = entry.relative_to(path)
+            except ValueError:
+                continue
+            if any(part.startswith(".") for part in relative.parts):
+                continue
+            if entry.is_file() and entry.suffix.lower() in suffix_set:
+                files.append(entry)
     except OSError:
         return []
-    return sorted(files, key=lambda entry: _natural_key(entry.stem))
+    return sorted(files, key=lambda entry: _path_key(entry.relative_to(path)))
+
+
+def list_library_sounds(config: dict[str, Any]) -> list[Path]:
+    """Wszystkie dźwięki ze źródeł biblioteki (bez duplikatów po ścieżce)."""
+    files: list[Path] = []
+    seen: set[Path] = set()
+    for root in library_roots(config):
+        for entry in list_sound_files(root):
+            resolved = entry.resolve()
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            files.append(entry)
+    return sorted(files, key=lambda entry: _path_key(entry))
+
+
+def sound_folder_label(file_path: str | Path, config: dict[str, Any]) -> str:
+    """Czytelna nazwa folderu dźwięku względem jego źródła (np. 'Bindy1')."""
+    path = Path(file_path)
+    try:
+        resolved = path.resolve()
+    except OSError:
+        resolved = path
+    for root in library_roots(config):
+        root_path = Path(root)
+        try:
+            relative = path.relative_to(root_path)
+        except ValueError:
+            try:
+                relative = resolved.relative_to(root_path.resolve())
+            except ValueError:
+                continue
+        folder_parts = relative.parts[:-1]
+        if folder_parts:
+            return "/".join(folder_parts)
+        return root_path.name
+    return ""
+
+
+def _path_key(path: Path) -> list[Any]:
+    key: list[Any] = []
+    for part in path.parts:
+        key.extend(_natural_key(part))
+    return key
 
 
 def _natural_key(text: str) -> list[Any]:

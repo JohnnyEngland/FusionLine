@@ -49,6 +49,7 @@ class ConfigTests(unittest.TestCase):
         self.assertFalse(cfg["apps_audio"])
         self.assertEqual(cfg["mic_source"], "")
         self.assertEqual(cfg["output_sink"], "")
+        self.assertEqual(cfg["sounds_dirs"], [])
 
     def test_save_and_load_roundtrip_with_clamping(self) -> None:
         cfg = config.load_config()
@@ -85,11 +86,13 @@ class ConfigTests(unittest.TestCase):
                     "mic_volume": None,
                     "audio_enabled": "tak",
                     "apps_audio": "tak",
+                    "sounds_dirs": "nie-lista",
                 }
             ),
             encoding="utf-8",
         )
         cfg = config.load_config()
+        self.assertEqual(cfg["sounds_dirs"], [])
         self.assertEqual(cfg["sounds_dir"], str(self.default_sounds))
         self.assertEqual(cfg["mic_source"], "")
         self.assertEqual(cfg["output_sink"], "")
@@ -144,7 +147,7 @@ class ConfigTests(unittest.TestCase):
 
 
 class SoundLibraryTests(unittest.TestCase):
-    def test_list_sound_files_filters_sorts_and_ignores_nested(self) -> None:
+    def test_list_sound_files_scans_subfolders_and_filters(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             for name in ("utwor-10.MP3", "utwor-2.ogg", "utwor-1.wav", "notatka.txt", ".ukryty.mp3"):
@@ -152,9 +155,19 @@ class SoundLibraryTests(unittest.TestCase):
             nested = root / "podkatalog"
             nested.mkdir()
             (nested / "w-srodku.mp3").write_bytes(b"x")
+            (nested / ".ukryty-folder").mkdir()
+            (nested / ".ukryty-folder" / "też-ukryty.mp3").write_bytes(b"x")
             (root / "folder.mp3").mkdir()
             files = config.list_sound_files(root)
-            self.assertEqual([item.name for item in files], ["utwor-1.wav", "utwor-2.ogg", "utwor-10.MP3"])
+            self.assertEqual(
+                [item.relative_to(root).as_posix() for item in files],
+                [
+                    "podkatalog/w-srodku.mp3",
+                    "utwor-1.wav",
+                    "utwor-2.ogg",
+                    "utwor-10.MP3",
+                ],
+            )
 
     def test_missing_directory_is_empty(self) -> None:
         self.assertEqual(config.list_sound_files("/nie/ma/takiego/katalogu"), [])
@@ -163,6 +176,41 @@ class SoundLibraryTests(unittest.TestCase):
         self.assertEqual(config.display_sound_name("do-lewiatana_jeden-krok"), "do lewiatana jeden krok")
         self.assertEqual(config.display_sound_name("sus-violin"), "sus violin")
         self.assertEqual(config.display_sound_name("---"), "---")
+
+    def test_extra_sources_and_folder_labels(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            primary = root / "Bindy"
+            extra = root / "Inne bindy"
+            nested = primary / "Bindy1"
+            nested.mkdir(parents=True)
+            extra.mkdir()
+            (nested / "bmw-bong.mp3").write_bytes(b"x")
+            (extra / "extra-sound.ogg").write_bytes(b"x")
+            cfg = {
+                "sounds_dir": str(primary),
+                "sounds_dirs": [str(extra), str(primary), str(extra)],
+            }
+            cfg["sounds_dirs"] = config._normalize_sound_dirs(cfg["sounds_dirs"], cfg["sounds_dir"])
+            self.assertEqual(cfg["sounds_dirs"], [str(extra)])
+            sounds = config.list_library_sounds(cfg)
+            self.assertEqual([item.name for item in sounds], ["bmw-bong.mp3", "extra-sound.ogg"])
+            self.assertEqual(config.sound_folder_label(sounds[0], cfg), "Bindy1")
+            self.assertEqual(config.sound_folder_label(sounds[1], cfg), "Inne bindy")
+
+    def test_add_sound_sources_deduplicates_and_skips_primary(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            cfg = {"sounds_dir": str(root / "Bindy"), "sounds_dirs": []}
+            (root / "Bindy").mkdir()
+            (root / "Extra").mkdir()
+            config.add_sound_sources(cfg, [cfg["sounds_dir"], root / "Extra", root / "Extra"])
+            self.assertEqual(cfg["sounds_dirs"], [str(root / "Extra")])
+
+    def test_play_env_passes_extra_sound_dirs(self) -> None:
+        env = backend.play_env({"sounds_dir": "/mnt/hdd/Bindy", "sounds_dirs": ["/tmp/A", "/tmp/B"]})
+        self.assertEqual(env["BINDY_SOUNDS_DIR"], "/mnt/hdd/Bindy")
+        self.assertEqual(env["BINDY_SOUNDS_DIRS"], "/tmp/A\n/tmp/B")
 
 
 class BackendPureTests(unittest.TestCase):
@@ -272,45 +320,53 @@ class BackendPureTests(unittest.TestCase):
         self.assertEqual(env["BINDY_APPS_AUDIO"], "1")
 
 
-class CopySoundsTests(unittest.TestCase):
+class SoundSourcesTests(unittest.TestCase):
     def setUp(self) -> None:
         # Import dopiero tutaj: window.py wymaga bibliotek GTK, ale nie ekranu.
         from fusionline import window
 
         self.window = window
 
-    def test_copy_files_deduplicates_and_skips_unsupported(self) -> None:
+    def test_register_sound_folders_adds_sources_without_copying(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
+            primary = root / "biblioteka"
             source_dir = root / "zrodlo"
-            target_dir = root / "biblioteka"
+            primary.mkdir()
             source_dir.mkdir()
-            target_dir.mkdir()
             a = source_dir / "dzwiek.mp3"
             b = source_dir / "dzwiek.ogg"
             note = source_dir / "opis.txt"
             a.write_bytes(b"a")
             b.write_bytes(b"b")
             note.write_bytes(b"n")
-            result = self.window._copy_sound_files([a, b, note], target_dir)
-            self.assertEqual(result, (2, 1, []))
-            self.assertTrue((target_dir / "dzwiek.mp3").is_file())
-            self.assertTrue((target_dir / "dzwiek.ogg").is_file())
+            cfg = {"sounds_dir": str(primary), "sounds_dirs": []}
+            new_dirs, audio_files, skipped = self.window._register_sound_folders(
+                cfg, [a, b, note]
+            )
+            self.assertEqual(new_dirs, [source_dir])
+            self.assertEqual((audio_files, skipped), (2, 1))
+            self.assertEqual(cfg["sounds_dirs"], [str(source_dir)])
+            self.assertEqual(sorted(p.name for p in source_dir.iterdir()), ["dzwiek.mp3", "dzwiek.ogg", "opis.txt"])
+            self.assertEqual(list(primary.iterdir()), [])
 
-            # Ponowne dodanie tych samych plików: kopie 2, oryginały 2.
-            again = self.window._copy_sound_files([a, b], target_dir)
-            self.assertEqual(again, (2, 0, []))
-            self.assertTrue((target_dir / "dzwiek-2.mp3").is_file())
-            self.assertTrue((target_dir / "dzwiek-2.ogg").is_file())
+            # Ponowne dodanie tych samych plików nic nie zmienia.
+            again = self.window._register_sound_folders(cfg, [a, b])
+            self.assertEqual(again, ([], 2, 0))
+            self.assertEqual(cfg["sounds_dirs"], [str(source_dir)])
 
-    def test_copy_file_already_in_library_is_skipped(self) -> None:
+    def test_register_sound_folders_skips_primary_subfolders(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            existing = root / "utwor.mp3"
+            nested = root / "Bindy1"
+            nested.mkdir(parents=True)
+            existing = nested / "utwor.mp3"
             existing.write_bytes(b"x")
-            result = self.window._copy_sound_files([existing], root)
-            self.assertEqual(result, (0, 1, []))
-            self.assertEqual(sorted(p.name for p in root.iterdir()), ["utwor.mp3"])
+            cfg = {"sounds_dir": str(root), "sounds_dirs": []}
+            result = self.window._register_sound_folders(cfg, [existing])
+            self.assertEqual(result, ([], 1, 0))
+            self.assertEqual(cfg["sounds_dirs"], [])
+            self.assertEqual(sorted(p.name for p in nested.iterdir()), ["utwor.mp3"])
 
     def test_device_choices_marks_duplicates_and_missing_selection(self) -> None:
         devices = (

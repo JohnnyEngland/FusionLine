@@ -29,6 +29,9 @@ APP_CSS = """
 .sound-card .sound-label {
     font-weight: 600;
 }
+.sound-card .sound-folder {
+    font-size: small;
+}
 .now-playing {
     font-weight: 700;
     color: @accent_color;
