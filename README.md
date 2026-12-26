@@ -88,7 +88,7 @@ Instalator sam sprawdza powyższe zależności i podpowiada brakujące pakiety.
 ```bash
 git clone https://github.com/JohnnyEngland/FusionLine.git
 cd FusionLine
-# albo rozpakuj paczkę: tar -xzf fusionline-0.1.2.tar.gz && cd FusionLine
+# albo rozpakuj paczkę: tar -xzf fusionline-0.1.3.tar.gz && cd FusionLine
 ./install.sh
 ```
 
@@ -132,7 +132,12 @@ W zakładce **Mikser** włącz **Dźwięk aplikacji**. Pojawi się sekcja
 **Aplikacje w mikrofonie** z listą programów, które właśnie odtwarzają dźwięk
 (np. Firefox, Spotify, gra). Przełącz tylko te, które mają być słyszalne
 w Discordzie — pozostałe aplikacje grają dalej normalnie w słuchawkach,
-ale nie trafiają do rozmówców.
+ale nie trafiają do rozmówców. `BindyApps` startuje puste: żaden program nie
+przenosi się tam automatycznie „z pamięci” systemu.
+
+**Głos rozmówców (Discord / WebRTC) jest zawsze wykluczony** — nie pojawia się
+na liście do przełączenia i jest automatycznie odpinany od `BindyApps`, więc
+znajomi nie słyszą samych siebie ani aplikacji, których nie wskażesz.
 
 Możesz też zrobić to od strony systemu: w mikserze KDE/GNOME albo w `pavucontrol`
 ustaw wyjście wybranej aplikacji na **„BindyApps”**. Przekierowanie działa tak samo,
@@ -149,7 +154,8 @@ Warto wiedzieć:
   odsłuch w słuchawkach nadal działa normalnie;
 - jeśli aplikacja zostanie zamknięta i uruchomiona ponownie, jej strumień dostanie
   nowy numer i trzeba będzie ją przełączyć jeszcze raz (albo ustawić `BindyApps`
-  jako jej wyjście w systemie, co zapamięta się na przyszłość);
+  jako jej wyjście w systemie, co zapamięta się na przyszłość — z wyjątkiem
+  głosu rozmówców, który FusionLine zawsze odpina);
 - Twój prawdziwy mikrofon nie wraca do słuchawek, więc nie powstaje pętla
   sprzężenia — mimo to w Discordzie warto wyłączyć Krisp, eliminację echa
   i AGC, żeby nie wycinał cichszych dźwięków ani muzyki.
@@ -241,6 +247,11 @@ a domyślne wejście systemowe wraca do mikrofonu, który był ustawiony wcześn
   i czy Discord ma wejście `Default`/`BindyMic`. Wyłącz w Discordzie Krisp, AGC
   i redukcję echa. Jeśli przez chwilę nie ma dźwięku, uruchom
   `fusionline --apply-audio` i połącz rozmowę ponownie.
+- **Znajomi słyszą siebie albo dźwięki aplikacji, których nie włączyłem** —
+  wyłącz i włącz ponownie **Dźwięk aplikacji** (lub uruchom
+  `fusionline --apply-audio`): `BindyApps` zostaje wyczyszczony, a głos
+  Discorda/WebRTC i nie wybrane strumienie są z niego odpinane. Upewnij się
+  też, że domyślne wyjście systemowe to Twoje słuchawki, a nie `BindyApps`.
 - **Słychać tylko bindy, nie mnie** — przy starcie nie znaleziono mikrofonu.
   Sprawdź `pactl list short sources` i wybierz mikrofon ręcznie w zakładce
   **Mikser** (albo zostaw „Automatycznie” i uruchom `fusionline --apply-audio`).

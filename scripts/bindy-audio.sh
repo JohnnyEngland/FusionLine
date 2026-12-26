@@ -173,25 +173,25 @@ start() {
 	save_id mix "$id"
 
 	# 3. Wyjście do lokalnego odsłuchu (słuchawki/głośniki).
-	#    Wyznaczamy je przed pętlami, bo przy włączonym dźwięku aplikacji to
-	#    właśnie monitor tego wyjścia zasila miks dla rozmówców.
+	#    Wyznaczamy je przed pętlami; monitor tego wyjścia NIE zasila mikrofonu —
+	#    do miksu trafiają tylko wyraźnie wybrane strumienie aplikacji.
 	local out="" candidate
 	if [[ -n "$OUT_OVERRIDE" ]]; then
 		case "$OUT_OVERRIDE" in
-			"$SINK_SOUNDS"|"$SINK_MIX"|"") ;;
+			"$SINK_SOUNDS"|"$SINK_MIX"|"$SINK_APPS"|"") ;;
 			*) sink_exists "$OUT_OVERRIDE" && out="$OUT_OVERRIDE" ;;
 		esac
 	fi
 	if [[ -z "$out" ]]; then
 		candidate=$(pactl get-default-sink 2>/dev/null || true)
 		case "$candidate" in
-			"$SINK_SOUNDS"|"$SINK_MIX"|"") ;;
+			"$SINK_SOUNDS"|"$SINK_MIX"|"$SINK_APPS"|"") ;;
 			*) out="$candidate" ;;
 		esac
 	fi
 	if [[ -z "$out" ]]; then
-		out=$(pactl list short sinks | awk -v a="$SINK_SOUNDS" -v b="$SINK_MIX" \
-			'$2 != a && $2 != b { print $2; exit }')
+		out=$(pactl list short sinks | awk -v a="$SINK_SOUNDS" -v b="$SINK_MIX" -v c="$SINK_APPS" \
+			'$2 != a && $2 != b && $2 != c { print $2; exit }')
 	fi
 	if [[ -z "$out" ]]; then
 		echo "Uwaga: nie znaleziono wyjścia audio – bindy nie będą odsłuchiwane lokalnie." >&2
@@ -250,6 +250,30 @@ start() {
 			sink_name="$SINK_APPS" rate=48000 channels=2 \
 			sink_properties="device.description='$DESC_APPS'")
 		save_id apps "$id"
+
+		# Wyjście startuje puste: nic nie może trafić do mikrofonu „z pamięci”
+		# systemu (stream-restore), zwłaszcza głos rozmówców z Discorda.
+		local target="$out"
+		if [[ -z "$target" ]]; then
+			target=$(pactl get-default-sink 2>/dev/null || true)
+			case "$target" in
+				"$SINK_SOUNDS"|"$SINK_MIX"|"$SINK_APPS"|"")
+					target=$(pactl list short sinks | awk -v a="$SINK_SOUNDS" -v b="$SINK_MIX" -v c="$SINK_APPS" \
+						'$2 != a && $2 != b && $2 != c { print $2; exit }')
+					;;
+			esac
+		fi
+		if [[ -n "$target" ]]; then
+			pactl set-default-sink "$target" 2>/dev/null || true
+			local idx
+			while IFS= read -r idx; do
+				[[ -n "$idx" ]] && pactl move-sink-input "$idx" "$target" 2>/dev/null || true
+			done < <(pactl list sink-inputs | awk -v sink="$SINK_APPS" '
+				/^Sink Input #/ { idx=$3; sub("#", "", idx); inside=1; found=0; next }
+				/^$/ { if (inside && found) print idx; inside=0; next }
+				inside && $1 == "Sink:" && $2 == sink { found=1 }
+			')
+		fi
 
 		id=$(pactl load-module module-loopback \
 			source="$SINK_APPS.monitor" sink="$SINK_MIX" latency_msec="$LATENCY_MS")

@@ -281,6 +281,15 @@ class BackendPureTests(unittest.TestCase):
             {"index": 11, "sink": 7154, "properties": {"application.name": "mpv", "media.name": "bmw-bong.mp3"}},
             {"index": 12, "sink": 7153, "properties": {"application.name": None, "media.name": "loopback-1-2 output"}},
             {"index": 13, "sink": 7155, "properties": {"application.name": "Spotify", "media.name": ""}},
+            {
+                "index": 14,
+                "sink": 7155,
+                "properties": {
+                    "application.name": "WEBRTC VoiceEngine",
+                    "application.process.binary": "Discord",
+                    "media.name": "playStream",
+                },
+            },
         ]
         sinks = [
             {"index": 53, "name": "alsa_output.headphones"},
@@ -295,6 +304,44 @@ class BackendPureTests(unittest.TestCase):
         self.assertEqual(streams[0].sink, "alsa_output.headphones")
         self.assertEqual(streams[1].sink, backend.SINK_APPS)
         self.assertIn(backend.SINK_APPS, backend.VIRTUAL_SINKS)
+
+    def test_protect_voice_streams_kicks_discord_out_of_bindy_apps(self) -> None:
+        inputs = [
+            {
+                "index": 545,
+                "sink": 7155,
+                "properties": {
+                    "application.name": "WEBRTC VoiceEngine",
+                    "application.process.binary": "Discord",
+                    "media.name": "playStream",
+                },
+            },
+            {
+                "index": 559,
+                "sink": 7155,
+                "properties": {"application.name": "Firefox", "media.name": "YouTube"},
+            },
+        ]
+        sinks = [
+            {"index": 53, "name": "alsa_output.headphones"},
+            {"index": 7155, "name": backend.SINK_APPS},
+        ]
+        commands: list[list[str]] = []
+
+        def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+            commands.append(argv)
+            if argv[:2] == ["pactl", "get-default-sink"]:
+                return self._completed(backend.SINK_APPS + "\n")
+            return self._completed()
+
+        with mock.patch.object(backend, "_pactl_json", side_effect=[inputs, sinks]), mock.patch.object(
+            backend, "_run", side_effect=fake_run
+        ):
+            backend.protect_voice_streams()
+
+        self.assertIn(["pactl", "set-default-sink", "alsa_output.headphones"], commands)
+        self.assertIn(["pactl", "move-sink-input", "545", "alsa_output.headphones"], commands)
+        self.assertNotIn(["pactl", "move-sink-input", "559", "alsa_output.headphones"], commands)
 
     def test_move_app_stream_calls_pactl(self) -> None:
         with mock.patch.object(backend, "_run", return_value=self._completed()) as run:

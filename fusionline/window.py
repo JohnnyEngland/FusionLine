@@ -200,7 +200,8 @@ class FusionLineWindow(Adw.ApplicationWindow):
         self._apps_group = Adw.PreferencesGroup()
         self._apps_group.set_title("Aplikacje w mikrofonie")
         self._apps_group.set_description(
-            "Przełącz konkretne programy albo ustaw ich wyjście na „BindyApps” w ustawieniach systemu."
+            "Do mikrofonu trafiają tylko programy, które przełączysz tutaj. "
+            "Głos rozmówców (Discord/WebRTC) jest zawsze wykluczony."
         )
         self._apps_group.set_visible(bool(self.config.get("apps_audio", False)))
         self._apps_placeholder = Adw.ActionRow()
@@ -748,6 +749,8 @@ class FusionLineWindow(Adw.ApplicationWindow):
         self._clear_app_rows()
         self._app_original_sink.clear()
         self._restart_audio_if_active()
+        if desired:
+            self._run_bg(backend.protect_voice_streams)
         if self._state.active:
             self._toast("Wybór aplikacji włączony" if desired else "Dźwięk aplikacji wyłączony")
 
@@ -1407,6 +1410,7 @@ class FusionLineWindow(Adw.ApplicationWindow):
     def _poll_audio(self) -> bool:
         self._refresh_audio_async()
         if self.config.get("apps_audio") and self._state.active and not self._busy_audio:
+            self._run_bg(backend.protect_voice_streams)
             self._refresh_apps_async()
         return True
 

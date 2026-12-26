@@ -220,8 +220,18 @@ def apply_volumes(config: dict[str, Any]) -> None:
     set_sink_volume(SINK_MIX, int(config.get("mic_volume", 100)))
 
 
+def _is_voice_stream(props: dict[str, Any]) -> bool:
+    """Głos innych osób (Discord/WebRTC) — nigdy nie może wrócić do mikrofonu."""
+    app = str(props.get("application.name") or "").casefold()
+    binary = str(props.get("application.process.binary") or "").casefold()
+    media = str(props.get("media.name") or "").casefold()
+    if "webrtc voiceengine" in app or "webrtc voiceengine" in media:
+        return True
+    return media == "playstream" and ("discord" in app or "discord" in binary)
+
+
 def list_app_streams() -> tuple[AppStream, ...]:
-    """Aplikacje aktualnie odtwarzające dźwięk (bez naszych pętli i bindów)."""
+    """Aplikacje aktualnie odtwarzające dźwięk (bez naszych pętli, bindów i głosu rozmówców)."""
     try:
         inputs = _pactl_json("sink-inputs")
         sinks = _pactl_json("sinks")
@@ -235,6 +245,8 @@ def list_app_streams() -> tuple[AppStream, ...]:
         except (KeyError, TypeError, ValueError):
             continue
         props = entry.get("properties") or {}
+        if _is_voice_stream(props):
+            continue
         sink = sink_names.get(int(entry.get("sink", -1)), "")
         app = str(props.get("application.name") or "").strip()
         title = str(props.get("media.name") or "").strip()
@@ -255,6 +267,39 @@ def move_app_stream(index: int, sink: str) -> None:
     proc = _run(["pactl", "move-sink-input", str(int(index)), sink], timeout=5.0)
     if proc.returncode != 0:
         raise BackendError(proc.stderr.strip() or f"nie można przenieść aplikacji na {sink}")
+
+
+def protect_voice_streams() -> None:
+    """Pilnuje, by głos rozmówców nie trafił do BindyApps i nie wrócił do mikrofonu."""
+    try:
+        inputs = _pactl_json("sink-inputs")
+        sinks = _pactl_json("sinks")
+        default_proc = _run(["pactl", "get-default-sink"])
+    except BackendError:
+        return
+    sink_names = {int(entry.get("index", -1)): str(entry.get("name") or "") for entry in sinks}
+    physical = [
+        str(entry.get("name") or "")
+        for entry in sinks
+        if str(entry.get("name") or "") and str(entry.get("name")) not in VIRTUAL_SINKS
+    ]
+    default_sink = default_proc.stdout.strip() if default_proc.returncode == 0 else ""
+    fallback = default_sink if default_sink in physical else (physical[0] if physical else "")
+    if not fallback:
+        return
+    if default_sink == SINK_APPS:
+        _run(["pactl", "set-default-sink", fallback], timeout=5.0)
+    for entry in inputs:
+        try:
+            index = int(entry["index"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        props = entry.get("properties") or {}
+        if sink_names.get(int(entry.get("sink", -1))) == SINK_APPS and _is_voice_stream(props):
+            try:
+                move_app_stream(index, fallback)
+            except BackendError:
+                pass
 
 
 def _reap(proc: subprocess.Popen[Any]) -> None:
